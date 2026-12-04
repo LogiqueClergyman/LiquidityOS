@@ -21,7 +21,8 @@
     "worker": "tsx src/worker.ts",
     "api": "tsx src/api/server.ts",
     "smoke": "tsx scripts/smoke-exec.ts",
-    "market-smoke": "tsx scripts/market-smoke.ts"
+    "market-smoke": "tsx scripts/market-smoke.ts",
+    "guardrails-smoke": "tsx scripts/guardrails-smoke.ts"
   },
   "license": "MIT",
   "dependencies": {

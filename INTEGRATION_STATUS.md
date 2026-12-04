@@ -50,10 +50,20 @@ Findings confirmed on-chain:
 - The two-collect exit returns native HBAR and leaves **no WHBAR** in the account.
 - Gas is charged on gas used (e.g. 752,616 used of a 2,000,000 limit).
 
+## Guardrails and audit (`npm run guardrails-smoke`, `npm run cosign`) — 2026-12-04, PASS
+
+| Step | Result | Evidence |
+|---|---|---|
+| HCS decision receipt published by the agent key (seq 2), read back from the mirror, payer = hot, decision hash valid | PASS | [topic 0.0.11735401](https://hashscan.io/testnet/topic/0.0.11735401) |
+| Agent proposes scheduled transfer treasury → hot (2 HBAR, 6 h expiry), signed by the agent key only | PASS | [schedule 0.0.11735969](https://hashscan.io/testnet/schedule/0.0.11735969) |
+| `npm run cosign -- --list` decodes the pending schedule and checks it is a plain treasury → hot HBAR transfer | PASS | — |
+| Owner co-signs with `ScheduleSign` (owner key from `.env.owner` only) → schedule executes | PASS | [ScheduleSign tx](https://hashscan.io/testnet/transaction/0.0.11725477-1796424183-361162390) |
+| Inner transfer executed (consensus 1796424188.676841105) | SUCCESS | — |
+
 ## Pending
 
 | Item | Status |
 |---|---|
-| Scheduled treasury → hot top-up with owner co-sign | NOT RUN |
-| HCS decision receipt + `verify` | NOT RUN |
+| Schedule expiry and `ScheduleDelete` paths | NOT RUN |
+| `verify` CLI over a full decision receipt | NOT RUN (needs the live loop) |
 | LLM decision step (Anthropic) | NOT RUN — waiting for API key; stub provider in use |
