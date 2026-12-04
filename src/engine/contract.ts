@@ -103,9 +103,19 @@ export interface CandidateScore {
   pExit: number; // probability the V2 range is left at some point within the horizon (0 if n/a)
   expectedFeesUsd: number;
   switchCostUsd: number;
-  score: number; // mean − λ·max(0, −cvar5) − switchCost (costs already in mean; keep explicit for UI)
+  score: number; // mean − λ·max(0, −cvar5). The switch cost is already inside mean (target tokens are net of costs) and is not subtracted again; switchCostUsd is reported separately for the UI.
   targetState?: BookState; // the book right after executing this candidate (for the executor and the book)
   notes: string[];
+  /** Forecast quantiles of the relative PnL at levels 0, 0.05, …, 1 (21 values, linear interpolation). */
+  quantiles?: number[];
+  /** Itemized transition costs (sum = switchCostUsd). */
+  costItems?: Array<{ label: string; hbar?: number; usd: number }>;
+  /** USD placed into the new position at decision time. */
+  deployedUsd?: number;
+  /** Mean share of steps with the V2 range active (0 without V2). */
+  timeInRange?: number;
+  /** Range orders (S outside the range at t): probability the far bound is reached within the horizon. */
+  pFill?: number;
 }
 
 export interface Evaluation {
@@ -123,4 +133,12 @@ export interface Evaluation {
   bestId: string; // best feasible by score
   recommendation: 'HOLD' | 'SWITCH'; // SWITCH only if best beats HOLD by > bufferUsd
   /** Sorted relative-PnL samples per candidate are NOT included (too large); percentiles above suffice. */
+  /** Decision-time price S (the paths' S0). */
+  S?: number;
+  /** Path generator used ('fhs' bootstrap, or the 'gbm' fallback when data is short). */
+  pathMethod?: 'fhs' | 'gbm';
+  /** Parameters the evaluation ran with (for verify / grading). */
+  params?: EngineParams;
+  /** Volatility-estimate notes and other run-level warnings. */
+  notes?: string[];
 }
