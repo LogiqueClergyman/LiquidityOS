@@ -70,6 +70,35 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX IF NOT EXISTS llm_calls_day ON llm_calls(day);
   `,
+  // 4: HCS decision receipts (one per cycle) and scheduled treasury → hot top-ups (owner co-sign)
+  `
+  CREATE TABLE IF NOT EXISTS receipts (
+    id TEXT PRIMARY KEY,
+    created_at INTEGER,
+    cycle INTEGER,
+    decision_id TEXT,
+    topic_id TEXT,
+    sequence INTEGER,
+    tx_id TEXT,
+    json TEXT NOT NULL,
+    decision_hash TEXT NOT NULL,
+    status TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS receipts_cycle ON receipts(cycle);
+  CREATE INDEX IF NOT EXISTS receipts_decision_hash ON receipts(decision_hash);
+  CREATE TABLE IF NOT EXISTS schedules (
+    id TEXT PRIMARY KEY,
+    created_at INTEGER,
+    schedule_id TEXT,
+    scheduled_tx_id TEXT,
+    amount_hbar REAL,
+    expires_at INTEGER,
+    status TEXT,
+    executed_at INTEGER,
+    reason TEXT
+  );
+  CREATE INDEX IF NOT EXISTS schedules_status ON schedules(status);
+  `,
 ];
 
 let instance: DB | undefined;

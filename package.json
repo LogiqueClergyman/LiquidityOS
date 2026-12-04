@@ -20,12 +20,14 @@
     "verify": "tsx scripts/verify.ts",
     "worker": "tsx src/worker.ts",
     "api": "tsx src/api/server.ts",
-    "smoke": "tsx scripts/smoke-exec.ts"
+    "smoke": "tsx scripts/smoke-exec.ts",
+    "market-smoke": "tsx scripts/market-smoke.ts"
   },
   "license": "MIT",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.16.0",
     "@hashgraph/hedera-agent-kit": "^4.2.0",
+    "@hiero-ledger/proto": "^2.32.1",
     "@hiero-ledger/sdk": "^2.91.0",
     "@hono/node-server": "^2.1.11",
     "@uniswap/sdk-core": "^7.22.0",

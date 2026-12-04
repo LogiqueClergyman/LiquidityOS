@@ -6,10 +6,10 @@ import { memDb } from './fixtures.ts';
 const T0 = Date.UTC(2026, 11, 5, 23, 0, 0); // 2026-12-05T23:00:00Z
 
 describe('migration #3', () => {
-  it('creates llm_calls and bumps schema_version to 3', () => {
+  it('creates llm_calls (schema_version >= 3)', () => {
     const db = memDb();
     const v = db.prepare('SELECT version FROM schema_version').get() as { version: number };
-    expect(v.version).toBe(3);
+    expect(v.version).toBeGreaterThanOrEqual(3);
     const cols = (db.prepare('PRAGMA table_info(llm_calls)').all() as Array<{ name: string }>).map((c) => c.name);
     expect(cols).toEqual([
       'id',
