@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { z } from 'zod';
+import { readEnvFile } from './envfile.ts';
 
 /** Repository root (this file lives in src/config). */
 export const ROOT = resolve(import.meta.dirname, '..', '..');
@@ -20,15 +21,19 @@ const optional = z
   .optional()
   .transform((v) => (v === undefined || v.trim() === '' ? undefined : v.trim()));
 
+/**
+ * Agent runtime environment (.env). Deliberately has NO owner/operator key: the owner's key
+ * lives only in .env.owner and is read only by owner scripts (setup, co-sign). That keeps the
+ * 2-of-2 treasury meaningful — the agent process can never produce the owner's signature.
+ */
 const EnvSchema = z.object({
   HEDERA_NETWORK: z.enum(['testnet']).default('testnet'),
-  OPERATOR_ID: optional,
-  OPERATOR_KEY: optional,
   HOT_ID: optional,
   AGENT_KEY: optional,
   TREASURY_ID: optional,
   HCS_TOPIC_ID: optional,
-  HUMAN_PUBLIC_KEY: optional,
+  OWNER_ID: optional,
+  OWNER_PUBLIC_KEY: optional,
   LLM_PROVIDER: z.enum(['anthropic', 'openai-compatible', 'stub']).default('stub'),
   ANTHROPIC_API_KEY: optional,
   ANTHROPIC_BASE_URL: optional,
@@ -53,6 +58,25 @@ export function env(): Env {
     cached = EnvSchema.parse(process.env);
   }
   return cached;
+}
+
+export const ENV_FILE = resolve(ROOT, '.env');
+export const OWNER_ENV_FILE = resolve(ROOT, '.env.owner');
+
+/** Owner credentials (Portal account). Only setup and co-sign scripts may call this. */
+export function ownerEnv(): { OPERATOR_ID: string; OPERATOR_KEY: string } {
+  const vals = readEnvFile(OWNER_ENV_FILE);
+  const id = vals.OPERATOR_ID;
+  const key = vals.OPERATOR_KEY;
+  if (!id || !key) throw new Error('Owner credentials missing: put OPERATOR_ID and OPERATOR_KEY in .env.owner');
+  return { OPERATOR_ID: id, OPERATOR_KEY: key };
+}
+
+/** Reset the cached env (after a setup script rewrites .env in the same process). */
+export function reloadEnv(): void {
+  cached = undefined;
+  loaded = false;
+  for (const k of Object.keys(EnvSchema.shape)) delete process.env[k];
 }
 
 /** Throw a clear error (without echoing values) when a required secret is missing. */

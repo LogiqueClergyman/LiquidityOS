@@ -1,0 +1,23 @@
+{
+  "network": "testnet",
+  "owner": {
+    "id": "0.0.11725477"
+  },
+  "hot": {
+    "id": "0.0.11735398",
+    "evm": "0x8595111b92f7a92498ac3788e6fcfda3f4bd8158",
+    "keyType": "ECDSA_SECP256K1",
+    "hashscan": "https://hashscan.io/testnet/account/0.0.11735398"
+  },
+  "treasury": {
+    "id": "0.0.11735399",
+    "evm": "0x0000000000000000000000000000000000b31167",
+    "keyType": "ProtobufEncoded",
+    "threshold": "2-of-2 (agent, owner)",
+    "hashscan": "https://hashscan.io/testnet/account/0.0.11735399"
+  },
+  "hcsTopic": {
+    "id": "0.0.11735401",
+    "hashscan": "https://hashscan.io/testnet/topic/0.0.11735401"
+  }
+}

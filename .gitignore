@@ -12,6 +12,7 @@ dist/
 data/*.db
 data/*.db-*
 data/cache/
+data/logs/
 
 # Private planning docs (kept local, not published)
 LiquidityOS_PRD.md
