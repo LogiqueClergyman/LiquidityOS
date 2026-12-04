@@ -48,6 +48,28 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX IF NOT EXISTS actions_decision ON actions(decision_id);
   `,
+  // 3: LLM calls (daily budget: reserve-then-settle; one row per call attempt, incl. denied ones)
+  `
+  CREATE TABLE IF NOT EXISTS llm_calls (
+    id TEXT PRIMARY KEY,
+    day TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    provider TEXT,
+    model TEXT,
+    reserved_usd REAL NOT NULL,
+    actual_usd REAL,
+    status TEXT NOT NULL,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    cache_read_tokens INTEGER,
+    cache_write_tokens INTEGER,
+    latency_ms INTEGER,
+    prompt_hash TEXT,
+    output_hash TEXT,
+    error TEXT
+  );
+  CREATE INDEX IF NOT EXISTS llm_calls_day ON llm_calls(day);
+  `,
 ];
 
 let instance: DB | undefined;
