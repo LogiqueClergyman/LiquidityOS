@@ -1,0 +1,23 @@
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Dependencies and build output
+node_modules/
+dist/
+.tsbuildinfo
+
+# Local data (SQLite DB, historical cache)
+data/*.db
+data/*.db-*
+data/cache/
+
+# Private planning docs (kept local, not published)
+LiquidityOS_PRD.md
+LiquidityOS_PRD_v2.md
+
+# OS / editor
+.DS_Store
+*.log
+.env
