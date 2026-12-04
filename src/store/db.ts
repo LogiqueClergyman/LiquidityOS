@@ -99,6 +99,74 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX IF NOT EXISTS schedules_status ON schedules(status);
   `,
+  // 5: agent runs, decision cycles, paper-book ledger and decision grades (live and replay share these)
+  `
+  CREATE TABLE IF NOT EXISTS runs (
+    id TEXT PRIMARY KEY,
+    mode TEXT NOT NULL,              -- 'live' | 'replay-tune' | 'replay-test' | 'replay-baseline'
+    label TEXT,
+    created_at INTEGER NOT NULL,
+    window_start INTEGER,
+    window_end INTEGER,
+    params_json TEXT NOT NULL,       -- engine params, policy config, provider/model, book start
+    status TEXT NOT NULL,            -- 'running' | 'done' | 'failed'
+    report_json TEXT                 -- aggregate metrics when done
+  );
+  CREATE TABLE IF NOT EXISTS cycles (
+    id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    ts INTEGER NOT NULL,             -- decision time (unix s)
+    s REAL NOT NULL,                 -- mainnet USD/HBAR at decision time
+    oracle_s REAL,
+    snapshot_hash TEXT NOT NULL,
+    snapshot_json TEXT NOT NULL,     -- market summary + book state used for the decision
+    evaluation_json TEXT NOT NULL,   -- engine Evaluation (candidates, scores, sigma, buffer)
+    decision_json TEXT,              -- DecisionRecord (LLM/stub output, validation, hashes, usage)
+    policy_json TEXT,                -- policy gate results
+    triggered INTEGER NOT NULL,      -- 1 if the decision step ran this cycle
+    chosen TEXT NOT NULL,            -- candidate id applied (HOLD id when nothing changed)
+    action TEXT NOT NULL,            -- 'HOLD' | 'EXECUTE'
+    nav_usd REAL NOT NULL,           -- book NAV after the decision
+    hold_nav_usd REAL NOT NULL,      -- benchmark: hold initial tokens
+    unmanaged_nav_usd REAL NOT NULL, -- benchmark: initial position untouched
+    rail_json TEXT,                  -- testnet execution summary (tx ids) when mirrored
+    receipt_seq INTEGER,
+    UNIQUE (run_id, seq)
+  );
+  CREATE INDEX IF NOT EXISTS cycles_run_ts ON cycles(run_id, ts);
+  CREATE TABLE IF NOT EXISTS book_marks (
+    run_id TEXT NOT NULL,
+    ts INTEGER NOT NULL,
+    s REAL NOT NULL,
+    nav_usd REAL NOT NULL,
+    hold_nav_usd REAL NOT NULL,
+    unmanaged_nav_usd REAL NOT NULL,
+    fees_usd REAL NOT NULL,
+    costs_usd REAL NOT NULL,
+    in_range INTEGER,
+    state_json TEXT NOT NULL,
+    PRIMARY KEY (run_id, ts)
+  );
+  CREATE TABLE IF NOT EXISTS grades (
+    cycle_id TEXT PRIMARY KEY,
+    run_id TEXT NOT NULL,
+    graded_at INTEGER NOT NULL,
+    horizon_end INTEGER NOT NULL,
+    chosen TEXT NOT NULL,
+    chosen_realized_usd REAL NOT NULL,     -- realized relative PnL of the chosen candidate
+    hold_realized_usd REAL NOT NULL,
+    unmanaged_realized_usd REAL,
+    best_hindsight_id TEXT NOT NULL,
+    best_hindsight_usd REAL NOT NULL,
+    regret_usd REAL NOT NULL,              -- best_hindsight − chosen (≥ 0)
+    forecast_percentile REAL,              -- where the realized outcome fell in the forecast (0..1)
+    exited_range INTEGER,                  -- realized: did price leave the chosen range
+    forecast_p_exit REAL,
+    json TEXT NOT NULL                     -- per-candidate realized values
+  );
+  CREATE INDEX IF NOT EXISTS grades_run ON grades(run_id);
+  `,
 ];
 
 let instance: DB | undefined;
