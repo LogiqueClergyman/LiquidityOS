@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>LiquidityOS — accountable HBAR/USDC liquidity agent</title>
+  <meta name="description" content="Autonomous, accountable liquidity agent: paper book on the mainnet SaucerSwap HBAR/USDC pool, every decision mirrored on Hedera testnet and receipted on HCS." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 1l7 7-7 7-7-7z' fill='%235eead4'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">◆</span>
+      <div>
+        <h1>LiquidityOS</h1>
+        <p class="sub">Autonomous, accountable liquidity agent · SaucerSwap HBAR/USDC · Hedera</p>
+      </div>
+    </div>
+    <div class="badges" aria-label="Result labels">
+      <span class="badge b-live" title="Real transactions on Hedera testnet. Testnet balances are economically meaningless; only the transactions are evidence.">LIVE TESTNET</span>
+      <span class="badge b-shadow" title="A $2,000 paper book valued in USD against the real mainnet SaucerSwap HBAR/USDC pool (pool 9). Paper results, not profit.">MAINNET SHADOW (PAPER)</span>
+      <span class="badge b-replay" title="Walk-forward replay of the same agent loop over mainnet history. Simulated results, not profit.">REPLAY</span>
+      <span class="badge b-paused" id="paused-badge" hidden title="Emergency pause is active: no new actions are taken.">PAUSED</span>
+    </div>
+    <div class="status">
+      <span id="status-text">Loading…</span>
+      <button type="button" class="btn small" id="refresh-btn" title="Re-read the API now">Refresh</button>
+    </div>
+  </header>
+
+  <nav class="sections" aria-label="Sections">
+    <a href="#overview">Overview</a>
+    <a href="#candidates">Candidates</a>
+    <a href="#live-chart">Paper NAV</a>
+    <a href="#timeline">Timeline</a>
+    <a href="#evidence">On-chain evidence</a>
+    <a href="#replay">Replay &amp; calibration</a>
+  </nav>
+
+  <main>
+    <section id="kpis" class="kpis" aria-label="Book versus benchmarks"></section>
+
+    <section id="overview" class="grid3">
+      <article class="card" id="position-card">
+        <header><h2>Current position</h2><span class="chip c-shadow">MAINNET SHADOW (PAPER)</span></header>
+        <div class="body"></div>
+      </article>
+      <article class="card" id="decision-card">
+        <header><h2>Latest decision</h2><span class="chip c-shadow">MAINNET SHADOW (PAPER)</span></header>
+        <div class="body"></div>
+      </article>
+      <article class="card" id="guard-card">
+        <header><h2>Guardrails &amp; co-sign</h2><span class="chip c-live">LIVE TESTNET</span></header>
+        <div class="body"></div>
+      </article>
+    </section>
+
+    <section id="candidates" class="card wide">
+      <header>
+        <h2>Candidate table <span class="muted small">(latest cycle)</span></h2>
+        <span class="chip c-shadow">MAINNET SHADOW (PAPER)</span>
+      </header>
+      <div class="body"></div>
+    </section>
+
+    <section id="live-chart" class="card wide">
+      <header>
+        <h2>Paper NAV vs benchmarks <span class="muted small">(live run)</span></h2>
+        <span class="chip c-shadow">MAINNET SHADOW (PAPER)</span>
+      </header>
+      <div class="body"></div>
+    </section>
+
+    <section id="timeline" class="card wide">
+      <header>
+        <h2>Decision timeline</h2>
+        <label class="toggle"><input type="checkbox" id="executed-only" /> Executed only</label>
+      </header>
+      <div class="body"></div>
+    </section>
+
+    <section id="evidence" class="card wide">
+      <header><h2>On-chain evidence</h2><span class="chip c-live">LIVE TESTNET</span></header>
+      <div class="body"></div>
+    </section>
+
+    <section id="replay" class="card wide">
+      <header>
+        <h2>Replay &amp; calibration</h2>
+        <div class="row gap">
+          <label for="run-select" class="muted small">Run</label>
+          <select id="run-select" aria-label="Select a run"></select>
+          <span class="chip c-replay">REPLAY</span>
+        </div>
+      </header>
+      <div class="body"></div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>
+      <strong>How to read this page.</strong> MAINNET SHADOW (PAPER) and REPLAY figures are valuations of a paper book
+      on real mainnet prices and swaps; they are <em>not</em> profit. LIVE TESTNET transactions are real Hedera testnet
+      transactions that mirror each decision; testnet balances have no economic value. A single decision's outcome is
+      never the verdict: see forecast grades and calibration. This page only re-reads the API (every 30 s); it shows no
+      simulated live updates and has no trade button.
+    </p>
+  </footer>
+
+  <div id="modal" class="modal" hidden>
+    <div class="modal-backdrop" data-close></div>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <header>
+        <h2 id="modal-title">Decision</h2>
+        <button type="button" class="icon-btn" data-close aria-label="Close">×</button>
+      </header>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+</body>
+</html>
