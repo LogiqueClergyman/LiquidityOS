@@ -28,6 +28,26 @@ const MIGRATIONS: string[] = [
   );
   CREATE TABLE IF NOT EXISTS fetch_state (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL);
   `,
+  // 2: on-chain actions (intent persisted before submission; never blindly retried)
+  `
+  CREATE TABLE IF NOT EXISTS actions (
+    id TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    decision_id TEXT,
+    kind TEXT NOT NULL,
+    venue TEXT NOT NULL,
+    params_json TEXT NOT NULL,
+    tx_id TEXT,
+    signed_bytes_hex TEXT,
+    status TEXT NOT NULL,
+    result_json TEXT,
+    error TEXT,
+    gas_used INTEGER,
+    fee_tinybar INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS actions_decision ON actions(decision_id);
+  `,
 ];
 
 let instance: DB | undefined;
