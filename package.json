@@ -1,0 +1,45 @@
+{
+  "name": "liquidityos",
+  "version": "0.1.0",
+  "description": "Autonomous, accountable liquidity-management agent for SaucerSwap on Hedera",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.22.1"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "probe": "tsx scripts/probe-readonly.ts",
+    "history:fetch": "tsx scripts/fetch-history.ts",
+    "setup:human-key": "tsx scripts/gen-human-key.ts",
+    "setup:accounts": "tsx scripts/setup-accounts.ts",
+    "cosign": "tsx scripts/cosign.ts",
+    "replay": "tsx scripts/replay.ts",
+    "verify": "tsx scripts/verify.ts",
+    "worker": "tsx src/worker.ts",
+    "api": "tsx src/api/server.ts"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.16.0",
+    "@hashgraph/hedera-agent-kit": "^4.2.0",
+    "@hiero-ledger/sdk": "^2.91.0",
+    "@hono/node-server": "^2.1.11",
+    "@uniswap/sdk-core": "^7.22.0",
+    "@uniswap/v3-sdk": "^3.31.11",
+    "better-sqlite3": "^13.2.0",
+    "decimal.js": "^10.6.0",
+    "ethers": "^6.17.0",
+    "hono": "^4.13.23",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^24.19.4",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}
