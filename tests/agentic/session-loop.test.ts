@@ -155,7 +155,7 @@ describe('budgets and limits', () => {
   });
 
   it('session output-token limit → HOLD_BUDGET', async () => {
-    const r = await run([toolCallStep('vol_forecasts', { series: 'S' }, { id: 'tu1', usage: { outputTokens: 10_500 } }), submitStep(HOLD_INPUT, 'tu2')]);
+    const r = await run([toolCallStep('vol_forecasts', { series: 'S' }, { id: 'tu1', usage: { outputTokens: 40_500 } }), submitStep(HOLD_INPUT, 'tu2')]);
     expect(r.outcome.end).toBe('HOLD_BUDGET');
     expect(recordsOf(r.transcript.records, 'control')[0]?.event).toBe('OUTPUT_LIMIT');
   });

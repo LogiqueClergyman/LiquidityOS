@@ -477,8 +477,9 @@ export interface SessionLimits {
 export const DEFAULT_SESSION_LIMITS: Readonly<SessionLimits> = Object.freeze({
   maxInvestigationCalls: 8,
   maxRequests: 12,
-  maxTokensPerRequest: 4096,
-  maxOutputTokensPerSession: 10_000,
+  // sized for reasoning models: Nemotron 3.5 Super (reasoning 'low') writes 2.5-4k reasoning tokens before its first call
+  maxTokensPerRequest: 16_384,
+  maxOutputTokensPerSession: 40_000,
   maxInputTokensPerRequest: 60_000,
 });
 

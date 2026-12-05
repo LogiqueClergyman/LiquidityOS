@@ -667,6 +667,7 @@ function planLlm(flags: Flags, c: Ctx, what: string, sessions: number, basis: st
     ? c.deps.provider(model)
     : createLoopProvider(e, {
         model,
+        timeoutMs: numFlag(flags, 'timeout-ms', 120_000), // reasoning models on shared endpoints: ~15-40 s per request
         ...(priceOverride ? { priceOverride } : {}),
         ...(e.LLM_PROVIDER === 'anthropic'
           ? /haiku/.test(model)

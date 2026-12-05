@@ -2,7 +2,7 @@
   "version": 1,
   "label": "REPLAY",
   "engineVersion": "earn-1.1.0",
-  "frozenAt": "2026-12-05T20:06:27.222Z",
+  "frozenAt": "2026-12-05T22:51:30.636Z",
   "note": "Agent-mode configuration frozen BEFORE any HOLDOUT-2 run (research/17 §7). engine-1.1 has no tuned parameters; the earn params below only set the pot ledger (staking, mandate) and costs.",
   "appetite": "balanced",
   "riskBudgets": {
@@ -154,8 +154,8 @@
   "sessionLimits": {
     "maxInvestigationCalls": 8,
     "maxRequests": 12,
-    "maxTokensPerRequest": 4096,
-    "maxOutputTokensPerSession": 10000,
+    "maxTokensPerRequest": 16384,
+    "maxOutputTokensPerSession": 40000,
     "maxInputTokensPerRequest": 60000
   },
   "maxSessionsPerDay": 24,
@@ -182,9 +182,9 @@
     "checkSec": 300,
     "staticCacheTtl": "1h"
   },
-  "promptVersion": "be4fe57f020e22d5c3c2e68e43abf287454fd6154f7b72760f5b3d546dc72209",
+  "promptVersion": "33a4337c56559e3ef69dbd8465763157f5089c0cf271ab2732f4e10cb1be2dd6",
   "briefingVersion": "brief-1",
-  "staticPrefixTokens": 6434,
+  "staticPrefixTokens": 6476,
   "providerDefaults": {
     "dev": {
       "provider": "openai-compatible",

@@ -74,7 +74,7 @@ describe('Anthropic tool-loop provider (mocked fetch)', () => {
     expect(Object.keys(b0)).toEqual(['model', 'max_tokens', 'thinking', 'tool_choice', 'cache_control', 'system', 'tools', 'messages']);
     expect(b0).toMatchObject({
       model: 'claude-sonnet-5-5',
-      max_tokens: 4096,
+      max_tokens: 16384,
       thinking: { type: 'between_tools' },
       tool_choice: { type: 'auto', disable_parallel_tool_use: true },
       cache_control: { type: 'ephemeral', ttl: '5m' },
@@ -228,7 +228,7 @@ describe('OpenAI-compatible tool-loop provider (mocked fetch)', () => {
     expect(cap[0]?.headers.authorization).toBe('Bearer sk-test');
     const b0 = JSON.parse(cap[0]?.body ?? '{}') as Record<string, unknown>;
     expect(Object.keys(b0)).toEqual(['model', 'max_tokens', 'tool_choice', 'stream', 'parallel_tool_calls', 'reasoning_effort', 'provider', 'tools', 'messages']);
-    expect(b0).toMatchObject({ tool_choice: 'auto', stream: false, parallel_tool_calls: false, reasoning_effort: 'low', max_tokens: 4096 });
+    expect(b0).toMatchObject({ tool_choice: 'auto', stream: false, parallel_tool_calls: false, reasoning_effort: 'low', max_tokens: 16384 });
     const tools = b0.tools as Array<{ type: string; function: { name: string; strict: boolean; parameters: unknown } }>;
     expect(tools.map((t) => [t.type, t.function.strict])).toEqual(Array.from({ length: 12 }, () => ['function', true]));
     expect((b0.messages as Array<{ role: string }>)[0]).toEqual({ role: 'system', content: SYSTEM_PROMPT });
