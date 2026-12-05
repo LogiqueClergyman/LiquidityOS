@@ -470,16 +470,30 @@ function hashChecks(decision: StoredDecision, r: Receipt, checks: Checks): void 
 async function txChecks(deps: VerifyDeps, r: { readonly txIds: readonly string[] }, rail: CycleRailJson | null, checks: Checks): Promise<void> {
   // --- transactions
   const railTx = rail?.txs.map((x) => x.txId) ?? [];
+  // A receipt over the size limit carries one digest entry `#<n>:<sha256(jcs(txIds))[0..32]>` instead of the list
+  // (receipts-v2.ts); it is checked against the rail record and the rail's ids are then looked up one by one.
+  const digest = r.txIds.length === 1 ? /^#(\d+):([0-9a-f]{32})$/.exec(r.txIds[0] ?? '') : null;
+  const ids = digest ? railTx : r.txIds;
   if (r.txIds.length === 0) {
     checks.ok('transactions', railTx.length === 0, 'no transactions for this decision', `receipt lists no tx but the rail recorded ${railTx.length}`);
   } else {
-    checks.ok('transactions listed', canonicalJson(railTx) === canonicalJson(r.txIds), `${r.txIds.length} tx id(s) = the rail record`, `receipt tx ids differ from the rail record (${railTx.length})`);
+    if (digest) {
+      const want = sha256Hex(canonicalJson(railTx)).slice(0, 32);
+      checks.ok(
+        'transactions listed',
+        Number(digest[1]) === railTx.length && digest[2] === want,
+        `receipt digest #${digest[1]}:${digest[2]} = sha256 of the rail record's ${railTx.length} tx id(s)`,
+        `receipt digest #${digest[1]}:${digest[2]} ≠ rail record (#${railTx.length}:${want})`,
+      );
+    } else {
+      checks.ok('transactions listed', canonicalJson(railTx) === canonicalJson(r.txIds), `${r.txIds.length} tx id(s) = the rail record`, `receipt tx ids differ from the rail record (${railTx.length})`);
+    }
     const recorded = new Map<string, string>();
     const railBody = rail?.rail as { execution?: { outcomes?: Array<{ txId?: string; status?: string }> } } | undefined;
     for (const o of railBody?.execution?.outcomes ?? []) if (o.txId && o.status) recorded.set(o.txId, o.status);
     if (!deps.mirror) checks.add('mirror tx results', 'SKIP', 'no mirror client');
     else {
-      for (const id of r.txIds) {
+      for (const id of ids) {
         const expected = recorded.get(id) ?? 'SUCCESS';
         try {
           const t = await lookupTx(deps.mirror, id);

@@ -24,10 +24,36 @@ whole loop was run as a **90-day walk-forward replay** with separate tuning and 
 | Decides about | $2,000 paper book on mainnet SaucerSwap V2 pool 9 (`0.0.3964804`, 0.15% fee, LPs receive 75%): MAINNET SHADOW (PAPER) |
 | Executes on | Hedera testnet SaucerSwap V2 pool `0.0.9283328` and V1 pair `0.0.2661044`, from a capped hot account: LIVE TESTNET |
 | Engine | `engine-1.1.0`, filtered historical simulation, 2,000 paths × 24 h, seeded, reproducible |
-| Decision step | Claude, structured JSON, vetted candidates only. **Currently the engine-only stub** (no `ANTHROPIC_API_KEY` yet) |
+| Decision step | Base mode: structured JSON, vetted candidates only. **Agent mode** (below): an LLM tool session decides (Nemotron 3.5 Super for development, Claude for the final runs) |
 | Guardrails | policy gate, network-enforced custody split with human co-sign, execution safety |
 | Audit | HCS topic [`0.0.11735401`](https://hashscan.io/testnet/topic/0.0.11735401): one receipt per cycle, one grade per matured decision; `npm run verify -- <seq>` |
 | Proof | 90-day walk-forward replay vs 6 baselines: [REPLAY_RESULTS.md](REPLAY_RESULTS.md) and the dashboard |
+
+### Agent mode (earn-1.1.0): the LLM decides, code checks
+
+The newest mode (`src/worker.ts --agent`) makes an **LLM the decision-maker** for one $2,000 paper pot across four
+mainnet SaucerSwap pools (V2 9 USDC/HBAR, V1 160 USDC/HBAR, V2 2 SAUCE/HBAR with LARI incentives, V1 156 SAUCE/HBAR
+farm), mirrored on their four testnet twins.
+
+- **Session, not a single prompt** (`src/agentic/session/`): on a trigger (hourly heartbeat, large move, out of
+  range, mandate drift, engine switch, rule expiry, epoch change) the model gets a compact anonymized briefing
+  (aliases only: TOKEN_A/B/C, POOL_1..4, no dates or price levels), may make **up to 8 investigation calls** (12
+  tools: `evaluate_target`, `simulate_policy`, `quick_check`, `vol_forecasts`, `capacity`, `inspect_pool`,
+  `backtest_rule`, memory tools, …) and must finish with **`submit_decision`**: HOLD, or PROPOSE a target
+  allocation plus an optional **standing rule** (re-centre / static, stop-loss, incentive exits, ≤ 72 h) that code
+  then runs on a 5-minute grid between sessions.
+- **The engine is the calculator, not the boss**: `earn-1.1.0` (7-day seeded path simulation, CVaR worst week,
+  stress scenarios, costs) answers the tools and offers its own preferred option; the model may deviate.
+- **Hard limits only** (`src/earn/policy/validate.ts`): mandate (USD share 50% ± 10%, SAUCE ≤ 25% worst case),
+  weekly risk budget by appetite (Balanced: worst week ≤ 3% NAV, stress ≤ 6%), policy gate, citation rule (every
+  number in the justification must appear in a cited tool result). One retry, then HOLD. Above the autonomy cap
+  the action needs the owner's co-sign (manual) or is co-signed by the worker (`OWNER_SIGNING=auto`, testnet).
+- **Verifiable**: each session's transcript is hash-chained; the v2 HCS receipt carries the transcript hash, tool
+  Merkle root, prompt version and memory head; `npm run verify -- <seq>` re-runs validation and replays the session
+  loop offline from the recorded responses.
+- **Providers**: any OpenAI-compatible endpoint or Anthropic. Development runs use **NVIDIA Nemotron 3.5 Super**
+  (`nvidia/nemotron-3.5-super-vl-120b-a12b`, build.nvidia.com trial credits, reported as $0); the final runs use
+  Claude. Results, including the engine-only decider on the same weeks: **[AGENT_RESULTS.md](AGENT_RESULTS.md)**.
 
 ---
 
@@ -171,7 +197,7 @@ range, an anomaly is flagged, or the hourly heartbeat is due. Otherwise the engi
 | Daily turnover cap | $3,000 |
 | Max slippage (sets every minimum output) | 100 bps |
 | Minimum HBAR gas reserve in the hot account | 20 HBAR |
-| Max snapshot age / max mirror-node lag | 180 s / 15 s |
+| Max snapshot age / max mirror-node lag | 180 s (agent mode: 600 s, its 30-day four-pool snapshot takes minutes to build) / 15 s |
 | Max oracle divergence (pool vs Chainlink) / max oracle age | 200 bps / 3,600 s |
 | Cooldown between actions | 900 s |
 | Hot-account working-capital cap | 150 HBAR |
@@ -185,11 +211,19 @@ and the emergency pause (`POST /api/control/pause`) also block new actions.
 **Layer 2: custody split** (enforced by the network).
 
 - `hot` holds capped working capital and is the only account the agent process can sign for.
-- `treasury` has a 2-of-2 threshold key {agent, owner}. The agent process never holds the owner key.
-- When an action would leave the hot account below its reserve, the agent creates a scheduled
-  treasury → hot transfer with a 6 h expiry and the book does not switch. It executes only after the human runs
-  `npm run cosign -- <scheduleId>`, which decodes the on-chain schedule body and refuses anything other than a
-  plain HBAR transfer from treasury to hot (`--max-hbar` caps the amount).
+- `treasury` has a 2-of-2 threshold key {agent, owner}. In the default **manual** owner-signing mode the agent
+  process never holds the owner key.
+- When an action would leave the hot account below its reserve (or, in agent mode, exceeds the autonomy cap),
+  the agent creates a scheduled treasury → hot transfer with a 6 h expiry and the book does not switch. It
+  executes only after the human runs `npm run cosign -- <scheduleId>`, which decodes the on-chain schedule body
+  and refuses anything other than a plain HBAR transfer from treasury to hot (`--max-hbar` caps the amount).
+- **Owner-signing mode** (`OWNER_SIGNING=manual|auto` in `.env`, worker flag `--owner-signing`;
+  `src/config/owner-signing.ts`). `auto` is **testnet-only** (refused on any other network): the worker reads
+  `.env.owner` (checked against `OWNER_PUBLIC_KEY`) and signs the ScheduleCreate itself, so the transfer executes
+  at creation and the action proceeds in the same cycle. Because the 2-of-2 key then no longer separates agent
+  and owner, every such action is labelled **`COSIGN:AUTO`** in its HCS receipt, rail record and run parameters,
+  `verify` checks the label against the run's mode, and the dashboard shows a banner. The live testnet agent runs
+  in `auto` so it can act unattended; switch to `manual` before anything beyond testnet.
 
 **Layer 3: execution safety** (`src/exec/`, `src/venues/`, `src/adapters/agentkit/`).
 

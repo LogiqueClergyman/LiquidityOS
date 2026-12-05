@@ -116,8 +116,14 @@ export function railLines(rail: unknown, indent = '  '): string[] {
   const top = isObj(rail.topUp) ? rail.topUp : null;
   if (top) {
     const id = String(top.scheduleId ?? '?');
-    out.push(`${indent}top-up: ${top.reused ? 'existing pending' : 'proposed'} schedule ${id}${top.hashscan ? ` ${String(top.hashscan)}` : ''}`);
-    out.push(`${indent}>>> owner co-sign: npm run cosign -- ${id}`);
+    if (top.auto === true) {
+      // OWNER_SIGNING=auto (testnet): the worker co-signed with the owner key; the schedule executed at creation.
+      const ac = isObj(top.autoCosigned) ? top.autoCosigned : isObj(top.autoCosign) ? top.autoCosign : null;
+      out.push(`${indent}approval / top-up: schedule ${id} co-signed automatically (OWNER_SIGNING=auto), inner transfer ${ac ? String(ac.status) : '?'}${top.hashscan ? ` ${String(top.hashscan)}` : ''}`);
+    } else {
+      out.push(`${indent}top-up: ${top.reused ? 'existing pending' : 'proposed'} schedule ${id}${top.hashscan ? ` ${String(top.hashscan)}` : ''}`);
+      out.push(`${indent}>>> owner co-sign: npm run cosign -- ${id}`);
+    }
   }
   const ex = isObj(rail.execution) ? rail.execution : null;
   if (ex) {
