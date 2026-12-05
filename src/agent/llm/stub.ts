@@ -6,6 +6,11 @@
  * The justification is assembled from the payload's own (pre-rounded) numbers and every number is
  * listed in citedFigures, so the stub output passes the same validation as a real model.
  * Used for development, CI, and as the engine-only baseline in replays. Labeled `stub-engine`.
+ *
+ * Earning-mode payloads (`mode: "earning"`, built by `buildEarnUserPayload`) are handled the same way
+ * (follow the engine) and additionally get `adjustments: null, adjustmentReason: ""` — the stub never
+ * adjusts — plus OUT_OF_RANGE / MANDATE_DRIFT flags from `pot.inRange` / `mandate.ok`. Base payloads
+ * produce exactly the same output as before (pinned in tests/agent/base-regression.test.ts).
  */
 import { LlmProviderError, type LlmProvider, type LlmRequest, type LlmResult } from './types.ts';
 
@@ -14,6 +19,9 @@ export const STUB_MODEL = 'stub-engine';
 type Row = unknown[];
 
 interface StubPayload {
+  mode?: unknown;
+  pot?: { inRange?: unknown };
+  mandate?: { ok?: unknown };
   market?: { confidence?: unknown };
   book?: { inRange?: unknown };
   engine?: { recommendation?: unknown; bestId?: unknown; holdId?: unknown; bufferUsd?: unknown };
@@ -89,10 +97,18 @@ export class StubProvider implements LlmProvider {
       riskNotes.push('Engine confidence is low.');
     }
     if (payload.book?.inRange === false) anomalyFlags.push('OUT_OF_RANGE');
+    const earning = payload.mode === 'earning';
+    if (earning) {
+      if (payload.pot?.inRange === false) anomalyFlags.push('OUT_OF_RANGE');
+      if (payload.mandate?.ok === false) {
+        anomalyFlags.push('MANDATE_DRIFT');
+        riskNotes.push('The current pot is outside the owner mandate.');
+      }
+    }
     const pExit = val(rowOf(chosenId), 'pExit');
     if (switching && pExit !== undefined && pExit > 0.5) riskNotes.push(`High chance of leaving the new range (pExit ${cite(`${chosenId}.pExit`, pExit)}).`);
 
-    const decision = {
+    const decision: Record<string, unknown> = {
       action: switching ? 'EXECUTE' : 'HOLD',
       candidateId: chosenId,
       justification: justification.slice(0, 600),
@@ -100,6 +116,10 @@ export class StubProvider implements LlmProvider {
       anomalyFlags,
       citedFigures: cited.slice(0, 12),
     };
+    if (earning) {
+      decision.adjustments = null;
+      decision.adjustmentReason = '';
+    }
     const text = JSON.stringify(decision);
     return {
       text,
