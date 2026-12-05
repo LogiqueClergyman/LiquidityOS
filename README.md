@@ -3,6 +3,18 @@
 An autonomous, accountable liquidity manager for SaucerSwap on Hedera.
 ETHGlobal Agentic Markets, Hedera track "Smartest DeFi Agent".
 
+**An LLM agent that investigates with its own tools, refuses risk above a hard budget, acts only when an option
+clearly beats holding, and leaves a public, re-checkable receipt for every decision.**
+
+![One real decision, end to end](showcase/anatomy.svg)
+
+![Risk first, then value](showcase/scoreboard.svg)
+
+Every decision, week by week: [held-out week A](showcase/timeline-h2a.svg) ·
+[held-out week B](showcase/timeline-h2b.svg) · [development week](showcase/timeline-dev.svg) ·
+[decision mix](showcase/decisions.svg) · all in one page: `showcase/index.html` (regenerate with
+`npx tsx scripts/build-showcase.ts`).
+
 > **Labels used everywhere (README, dashboard, logs):**
 > **LIVE TESTNET** = real Hedera testnet transactions; their values are economically meaningless.
 > **MAINNET SHADOW (PAPER)** = the $2,000 paper book, valued in USD on live mainnet data.
