@@ -235,6 +235,18 @@ export const WARMUP_C: NamedWindow = namedWindow('warmup_c', '2026-03-01T00:00:0
 export const HOLDOUT2: NamedWindow = namedWindow('holdout2', '2026-03-08T00:00:00Z', '2026-06-05T00:00:00Z', 'untouched until the final frozen agent-mode runs (second backward holdout)');
 export const HOLDOUT2_MIN_DATA_TS: number = WARMUP_C.start;
 
+/**
+ * One-week windows for the LLM runs (owner decision 2026-12-06: weekly runs instead of 84-day runs).
+ * DEV_WEEK lies inside VALIDATE (development: prompt fixes allowed). The two HOLDOUT-2 weeks were PRE-REGISTERED on
+ * 2026-12-06 before any look at HOLDOUT-2 agent/engine-1.1 results: both start ≥ 30 days after the data floor so the
+ * 30-day policy history is complete. Each frozen configuration runs once per week (same guard as HOLDOUT-2).
+ */
+export const DEV_WEEK: NamedWindow = namedWindow('dev_week', '2026-11-18T00:00:00Z', '2026-11-25T00:00:00Z', 'one VALIDATE week for LLM development runs');
+export const H2_WEEKS: Readonly<Record<'A' | 'B', NamedWindow>> = Object.freeze({
+  A: namedWindow('h2_week_a', '2026-04-05T00:00:00Z', '2026-04-12T00:00:00Z', 'HOLDOUT-2 week A (pre-registered 2026-12-06)'),
+  B: namedWindow('h2_week_b', '2026-05-10T00:00:00Z', '2026-05-17T00:00:00Z', 'HOLDOUT-2 week B (pre-registered 2026-12-06)'),
+});
+
 export const AGENT_WINDOWS: Readonly<Record<'tune' | 'validate' | 'holdout2', NamedWindow>> = Object.freeze({ tune: TUNE, validate: VALIDATE, holdout2: HOLDOUT2 });
 
 export class Holdout2Error extends Error {

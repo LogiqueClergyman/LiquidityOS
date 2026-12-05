@@ -71,6 +71,8 @@ import { deleteAgentRun, kappaFeeScan, readAgentReport, rebuildAgentReport, runA
 import {
   DEV_MIN_DATA_TS,
   HOLDOUT2,
+  DEV_WEEK,
+  H2_WEEKS,
   HOLDOUT2_MIN_DATA_TS,
   TUNE,
   VALIDATE,
@@ -167,8 +169,9 @@ function appetiteOf(flags: Flags, def: RiskAppetite): RiskAppetite {
 function devWindow(name: string): NamedWindow {
   if (name === 'tune') return TUNE;
   if (name === 'validate' || name === 'test') return VALIDATE;
+  if (name === 'dev-week' || name === 'dev_week') return DEV_WEEK;
   if (name === 'holdout2') throw new Error('HOLDOUT-2 is not a development window: use `agent holdout2 …` / `holdout2 …` with --holdout2');
-  throw new Error(`unknown --window ${name} (tune | validate)`);
+  throw new Error(`unknown --window ${name} (tune | validate | dev-week)`);
 }
 
 // ───────────────────────────── frozen agent configuration ─────────────────────────────
@@ -493,6 +496,16 @@ async function cmdBaselines(flags: Flags, c: Ctx, forceWindow?: string): Promise
   return 0;
 }
 
+
+/** `--week A|B`: one pre-registered HOLDOUT-2 week instead of the whole window (run ids and config keys get the week). */
+function h2Window(flags: Flags): { w: NamedWindow; suffix: string; week: 'A' | 'B' | null } {
+  const v = flags.get('week');
+  if (v === undefined) return { w: HOLDOUT2, suffix: '', week: null };
+  const k = String(v).toUpperCase();
+  if (k !== 'A' && k !== 'B') throw new Error(`unknown --week ${String(v)} (A | B)`);
+  return { w: H2_WEEKS[k], suffix: `-w${k}`, week: k };
+}
+
 async function cmdH2Engine(flags: Flags, c: Ctx): Promise<number> {
   if (!holdout2Ack(flags, c, 'agent holdout2 engine')) return 2;
   let fz: FrozenAgentParams;
@@ -509,13 +522,21 @@ async function cmdH2Engine(flags: Flags, c: Ctx): Promise<number> {
   }
   const appetite = appetiteOf(flags, fz.appetite);
   const db = c.db();
-  const runId = H2_ENGINE_RUN(appetite);
-  const key = agentConfigKey(fz, 'engine', appetite, null);
+  let hw: ReturnType<typeof h2Window>;
+  try {
+    hw = h2Window(flags);
+  } catch (e) {
+    c.err(`refusing agent holdout2 engine: ${e instanceof Error ? e.message : String(e)}`);
+    return 2;
+  }
+  const runId = `${H2_ENGINE_RUN(appetite)}${hw.suffix}`;
+  const baseKey = agentConfigKey(fz, 'engine', appetite, null);
+  const key = hw.week ? hashObject({ base: baseKey, week: hw.week }) : baseKey; // whole-window key unchanged
   if (refusePrior(holdout2RunsOf(db, key, runId), flags, c, 'agent holdout2 engine')) return 2;
-  c.out(`REPLAY agent holdout2 engine: HOLDOUT-2 ${HOLDOUT2.startIso} → ${HOLDOUT2.endIso} (${windowDays(HOLDOUT2)} d), frozen ${fz.engineVersion} (${fz.frozenAt}), appetite ${appetite}, κ_fee ${JSON.stringify(fz.kappaFee)}, data floor ${iso(HOLDOUT2_MIN_DATA_TS)}`);
+  c.out(`REPLAY agent holdout2 engine: ${hw.w.name} ${hw.w.startIso} → ${hw.w.endIso} (${windowDays(hw.w)} d), frozen ${fz.engineVersion} (${fz.frozenAt}), appetite ${appetite}, κ_fee ${JSON.stringify(fz.kappaFee)}, data floor ${iso(HOLDOUT2_MIN_DATA_TS)}`);
   const rep = await runAgentReplay({
     db,
-    window: asWindow(HOLDOUT2),
+    window: asWindow(hw.w),
     decider: 'engine',
     appetite,
     minDataTs: HOLDOUT2_MIN_DATA_TS,
@@ -523,7 +544,7 @@ async function cmdH2Engine(flags: Flags, c: Ctx): Promise<number> {
     runId,
     replace: flags.has('force-rerun'),
     mode: 'replay-test',
-    label: `HOLDOUT-2 · engine policy ${fz.engineVersion} (${appetite}, frozen ${fz.frozenAt})`,
+    label: `HOLDOUT-2${hw.week ? ` week ${hw.week}` : ''} · engine policy ${fz.engineVersion} (${appetite}, frozen ${fz.frozenAt})`,
     params: fz.earnParams,
     costs: fz.costs,
     mandate: fz.mandate,
@@ -531,7 +552,7 @@ async function cmdH2Engine(flags: Flags, c: Ctx): Promise<number> {
     maxSessionsPerDay: fz.maxSessionsPerDay,
     triggers: fz.triggers,
     log: c.out,
-    extra: { holdout2: true, configKey: key, frozenAt: fz.frozenAt },
+    extra: { holdout2: true, configKey: key, frozenAt: fz.frozenAt, week: hw.week },
     ...(c.deps.runOverrides ?? {}),
   });
   printSummary(rep, c.out);
@@ -713,20 +734,29 @@ async function cmdDev(flags: Flags, c: Ctx, repeat = 0, fixedRunId?: string): Pr
 async function cmdH2Agent(flags: Flags, c: Ctx): Promise<number> {
   if (!holdout2Ack(flags, c, 'agent holdout2 agent')) return 2;
   const db = c.db();
-  const est = sessionEstimate(db, db.prepare('SELECT 1 FROM runs WHERE id = ?').get(H2_ENGINE_RUN(DEFAULT_APPETITE)) ? H2_ENGINE_RUN(DEFAULT_APPETITE) : null, windowDays(HOLDOUT2));
-  const plan = planLlm(flags, c, 'agent holdout2 agent', est.sessions, `${est.basis}; HOLDOUT-2 ${HOLDOUT2.startIso} → ${HOLDOUT2.endIso}`);
+  let hw: ReturnType<typeof h2Window>;
+  try {
+    hw = h2Window(flags);
+  } catch (e) {
+    c.err(`refusing agent holdout2 agent: ${e instanceof Error ? e.message : String(e)}`);
+    return 2;
+  }
+  const engRun = `${H2_ENGINE_RUN(DEFAULT_APPETITE)}${hw.suffix}`;
+  const est = sessionEstimate(db, db.prepare('SELECT 1 FROM runs WHERE id = ?').get(engRun) ? engRun : null, windowDays(hw.w));
+  const plan = planLlm(flags, c, 'agent holdout2 agent', est.sessions, `${est.basis}; ${hw.w.name} ${hw.w.startIso} → ${hw.w.endIso}`);
   if (!plan) return 2;
   const mism = frozenMismatches(plan.fz);
   if (mism.length) {
     c.err(`refusing agent holdout2 agent: the code no longer matches the frozen configuration (${mism.join('; ')})`);
     return 2;
   }
-  const runId = H2_AGENT_RUN(plan.model);
-  const key = agentConfigKey(plan.fz, 'agent', plan.fz.appetite, plan.model);
+  const runId = `${H2_AGENT_RUN(plan.model)}${hw.suffix}`;
+  const baseKey = agentConfigKey(plan.fz, 'agent', plan.fz.appetite, plan.model);
+  const key = hw.week ? hashObject({ base: baseKey, week: hw.week }) : baseKey; // whole-window key unchanged
   if (refusePrior(holdout2RunsOf(db, key, runId), flags, c, 'agent holdout2 agent')) return 2;
   const rep = await runAgentReplay({
     db,
-    window: asWindow(HOLDOUT2),
+    window: asWindow(hw.w),
     decider: 'agent',
     appetite: plan.fz.appetite,
     provider: plan.provider,
@@ -736,7 +766,7 @@ async function cmdH2Agent(flags: Flags, c: Ctx): Promise<number> {
     runId,
     replace: flags.has('force-rerun'),
     mode: 'replay-test',
-    label: `HOLDOUT-2 · LLM agent ${plan.model} (frozen ${plan.fz.frozenAt})`,
+    label: `HOLDOUT-2${hw.week ? ` week ${hw.week}` : ''} · LLM agent ${plan.model} (frozen ${plan.fz.frozenAt})`,
     params: plan.fz.earnParams,
     costs: plan.fz.costs,
     mandate: plan.fz.mandate,
@@ -744,7 +774,7 @@ async function cmdH2Agent(flags: Flags, c: Ctx): Promise<number> {
     maxSessionsPerDay: plan.fz.maxSessionsPerDay,
     triggers: plan.fz.triggers,
     log: c.out,
-    extra: { holdout2: true, configKey: key, frozenAt: plan.fz.frozenAt },
+    extra: { holdout2: true, configKey: key, frozenAt: plan.fz.frozenAt, week: hw.week },
     ...(c.deps.runOverrides ?? {}),
   });
   printSummary(rep, c.out);
@@ -893,12 +923,32 @@ export async function runAgentCli(argv: readonly string[], deps: AgentCliDeps = 
   }
 }
 
+/**
+ * Memory watchdog (2026-12-06 incident: two week-long replays grew to ~35 GB RSS each). Every replay process checks its
+ * RSS every 10 s and exits (code 3, logged) above REPLAY_MAX_RSS_GB (default 4). Runs are resumable / re-runnable.
+ */
+export function startMemoryWatchdog(log: (s: string) => void, maxGb = Number(process.env.REPLAY_MAX_RSS_GB ?? 4)): NodeJS.Timeout {
+  const t = setInterval(() => {
+    const rss = process.memoryUsage().rss;
+    if (rss > maxGb * 2 ** 30) {
+      log(`memory watchdog: rss ${(rss / 2 ** 30).toFixed(2)} GB > ${maxGb} GB — exiting (code 3)`);
+      process.exit(3);
+    }
+  }, 10_000);
+  t.unref();
+  return t;
+}
+
 const isMain = process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (isMain) {
   mkdirSync(dirname(AGENT_LOG), { recursive: true });
   const tag = `[${new Date().toISOString()} pid ${process.pid}]`;
   const log = (s: string) => appendFileSync(AGENT_LOG, `${tag} ${s}\n`);
   log(`$ replay-agent ${process.argv.slice(2).join(' ')}`);
+  startMemoryWatchdog((m) => {
+    console.error(m);
+    log(m);
+  });
   runAgentCli(process.argv.slice(2), {
     out: (s) => {
       console.log(s);

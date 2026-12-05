@@ -4,7 +4,9 @@
  *
  *   node --import tsx scripts/replay-agent-worker.ts agent engine --window tune
  */
-import { runAgentCli } from './replay-agent.ts';
+import { runAgentCli, startMemoryWatchdog } from './replay-agent.ts';
+
+startMemoryWatchdog((m) => console.error(m));
 
 const args = process.argv.slice(2);
 const w = args.indexOf('--window');

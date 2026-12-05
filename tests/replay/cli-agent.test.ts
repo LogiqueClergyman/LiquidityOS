@@ -193,3 +193,28 @@ describe('session cost model (research/13 §6)', () => {
     expect(staticPrefixTokens()).toBeGreaterThan(3000);
   });
 });
+
+describe('one-week windows (owner decision 2026-12-06)', () => {
+  it('pre-registered HOLDOUT-2 weeks lie inside HOLDOUT-2 with ≥ 30 days of history; the dev week inside VALIDATE', async () => {
+    const { H2_WEEKS, DEV_WEEK, VALIDATE, HOLDOUT2_MIN_DATA_TS } = await import('../../src/replay/windows.ts');
+    for (const w of Object.values(H2_WEEKS)) {
+      expect(w.start).toBeGreaterThanOrEqual(HOLDOUT2.start);
+      expect(w.end).toBeLessThanOrEqual(HOLDOUT2.end);
+      expect(w.end - w.start).toBe(7 * 86_400);
+      expect(w.start - HOLDOUT2_MIN_DATA_TS).toBeGreaterThanOrEqual(30 * 86_400);
+    }
+    expect(DEV_WEEK.start).toBeGreaterThanOrEqual(VALIDATE.start);
+    expect(DEV_WEEK.end).toBeLessThanOrEqual(VALIDATE.end);
+  });
+
+  it('a week run is refused when the same week already ran; an unknown week is refused', async () => {
+    const db = memDb();
+    db.prepare(`INSERT INTO runs (id, mode, label, created_at, window_start, window_end, params_json, status, report_json) VALUES (?, 'replay-test', 'x', 0, ?, ?, '{}', 'done', '{}')`).run(`${H2_ENGINE_RUN('balanced')}-wA`, HOLDOUT2.start, HOLDOUT2.end);
+    const r = await cli(['agent', 'holdout2', 'engine', '--holdout2', '--week', 'A'], { db });
+    expect(r.code).toBe(2);
+    expect(r.err.join('\n')).toMatch(/already ran on HOLDOUT-2/);
+    const r2 = await cli(['agent', 'holdout2', 'engine', '--holdout2', '--week', 'C'], { db });
+    expect(r2.code).toBe(2);
+    expect(r2.err.join('\n')).toMatch(/unknown --week/);
+  });
+});
