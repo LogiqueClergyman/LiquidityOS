@@ -341,7 +341,26 @@ the cost model. Highlights:
 ### Live agent decisions
 
 The live run's receipts, grades and testnet transactions are listed on the dashboard ("Decision timeline",
-"On-chain evidence") and in `data/evidence.jsonl`. Links to specific decisions will be added here.
+"On-chain evidence") and in `data/evidence.jsonl`.
+
+**First autonomous decision, run `live-1796438286`, cycle 1 (2026-12-05 02:38 UTC).** Engine-only decision step
+(stub; no LLM key yet). Mainnet pool-9 S = $0.04339, Chainlink $0.04330 (20.8 bps apart), σ24h 7.70% (low
+confidence). The paper book started in the D1 ±5% shape; the engine scored HOLD at −$27.58 (mean relative PnL
+over 24 h, CVaR5 −$167.54, 74% chance of leaving the range) against RESERVE at −$0.08 (its exit cost), a $27.51
+edge over a $3.22 buffer, so it switched to RESERVE. The policy gate passed (notional $305.31 at oracle prices)
+and the testnet rail copied the decision through the Agent Kit plugin tools:
+
+| Step | HBAR fee | Transaction |
+|---|---:|---|
+| `saucerswap_v2_exit` (NFT #523: decrease + collect + unwrap) | 1.9346 | [0.0.11735398@1796438287.925899827](https://hashscan.io/testnet/transaction/0.0.11735398-1796438287-925899827) |
+| `saucerswap_v2_burn` | 0.1401 | [0.0.11735398@1796438294.467518902](https://hashscan.io/testnet/transaction/0.0.11735398-1796438294-467518902) |
+| `hts_token_allowance` (USDC → SwapRouter, sized to the swap) | 1.1570 | [0.0.11735398@1796438302.585399240](https://hashscan.io/testnet/transaction/0.0.11735398-1796438302-585399240) |
+| `saucerswap_v2_swap_exact_in` (2.89 USDC → HBAR, to the book's 48.8% HBAR share) | 1.7943 | [0.0.11735398@1796438311.314565489](https://hashscan.io/testnet/transaction/0.0.11735398-1796438311-314565489) |
+
+HCS receipt: topic `0.0.11735401`, sequence 3 (tx `0.0.11735398@1796438316.490508601`).
+`npm run verify -- 3` → **PASS, 25 checks** (receipt hash and author, snapshot hash, seed, all 16 candidate
+scores re-computed byte-identical, vetted choice, policy recomputed, prompt/output hashes, all 4 transactions
+SUCCESS on the mirror node; the LLM call is not re-run).
 
 ## 8. Setup and run
 

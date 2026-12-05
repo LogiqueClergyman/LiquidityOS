@@ -23,3 +23,6 @@ research/
 .DS_Store
 *.log
 .env
+
+# Worker lock
+data/worker.pid
