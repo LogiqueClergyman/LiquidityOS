@@ -86,6 +86,26 @@ describe('execute hook', () => {
     expect(JSON.parse(rows[0]!.params_json).notionalUsd).toBeCloseTo(plan.notionalUsd, 9);
   });
 
+  it('routes the rail through the Agent Kit plugin by default (executeVia), with the gate policy; direct on request', async () => {
+    const seen: Array<{ via?: string; policy?: unknown }> = [];
+    const wrap = (io: ReturnType<typeof fakeIO>) => {
+      const orig = io.executeMirror.bind(io);
+      io.executeMirror = async (plan, id, o) => {
+        seen.push({ ...(o ?? {}) });
+        return orig(plan, id);
+      };
+      return io;
+    };
+    const io = wrap(fakeIO());
+    const res = await hooksFor(memDb(), io).execute(req(v2Target()));
+    expect(res.status).toBe('executed');
+    expect(seen[0]).toEqual({ via: 'agentkit', policy: DEFAULT_POLICY });
+    expect((res.rail as any).execution.via).toBe('agentkit');
+    const io2 = wrap(fakeIO());
+    await createLiveHooks({ db: memDb(), runId: 'live-1', policy: DEFAULT_POLICY, dryRun: false, executeVia: 'direct' }, io2).execute(req(v2Target()));
+    expect(seen[1]?.via).toBe('direct');
+  });
+
   it('partial execution counts as failed for the book and reports the rail state', async () => {
     const db = memDb();
     const io = fakeIO({ execStatus: 'partial' });

@@ -15,7 +15,9 @@
  *                  empty plan    → 'executed' (the rail already matches) | 'failed' (RAIL_NO_CAPITAL)
  *                  needs top-up  → proposeTopUp (treasury → hot, expiry = policy.scheduleExpirySec; an unexpired
  *                                  pending top-up is reused) → 'needs-cosign' (the book does not switch)
- *                  ok            → executeMirror → 'executed' | 'failed' (partial = failed for the book)
+ *                  ok            → executeMirror → 'executed' | 'failed' (partial = failed for the book); every rail
+ *                                  transaction goes through the liquidityos-saucerswap Agent Kit plugin by default
+ *                                  (`executeVia`, src/adapters/agentkit)
  *                dry-run: everything up to the gate, then 'rejected' with DRY_RUN (nothing submitted).
  *   publishReceipt / publishGrade  HCS (single chunk, ≤ 1000 bytes); dry-run: built, not published.
  *
@@ -87,10 +89,18 @@ export interface LiveIO {
   /** Hot account HBAR balance. */
   hotHbar(): Promise<number>;
   railSnapshot(): Promise<RailSnapshot>;
-  executeMirror(plan: RailPlan, decisionId: string): Promise<MirrorExecution>;
+  /** `opts.via`: submission path (see LiveHookConfig.executeVia); `opts.policy`: the policy the plugin route enforces. */
+  executeMirror(plan: RailPlan, decisionId: string, opts?: ExecuteMirrorOptions): Promise<MirrorExecution>;
   proposeTopUp(req: TopUpRequest): Promise<TopUpProposal>;
   publishReceipt(json: string, decisionId: string): Promise<PublishOutcome>;
   publishGrade(json: string, decisionId: string, cycle: number): Promise<PublishOutcome>;
+}
+
+export type ExecuteVia = 'agentkit' | 'direct';
+
+export interface ExecuteMirrorOptions {
+  via?: ExecuteVia;
+  policy?: PolicyConfig;
 }
 
 export interface LiveHookConfig {
@@ -99,6 +109,13 @@ export interface LiveHookConfig {
   policy: PolicyConfig;
   /** Everything except submitting transactions / HCS messages. */
   dryRun: boolean;
+  /**
+   * How rail transactions are submitted. Default 'agentkit': each one is a call of a `liquidityos-saucerswap`
+   * Hedera Agent Kit tool (src/adapters/agentkit) with the LiquidityOS policy + recorder hooks, handed by the kit's
+   * CUSTOM_EXECUTE_TX strategy to the same Executor.run (persisted intent, pre-generated tx id, signed bytes).
+   * 'direct': Executor.run straight from the rail (identical transactions, no Agent Kit hooks).
+   */
+  executeVia?: ExecuteVia;
   /** Gas reserve kept on the rail; the effective reserve is max(this, policy.minHotHbarReserve). */
   gasReserveHbar?: number;
   /** LiveDataSource.lastDiagnostics: lets the gate use the oracle read of the snapshot itself. */
@@ -451,8 +468,9 @@ export function createLiveHooks(cfg: LiveHookConfig, io: LiveIO): LiveHooks {
           summary: plan.summary,
           runId: cfg.runId,
         }, nowSec * 1000);
-        const ex = await io.executeMirror(plan, decisionId);
-        rail.execution = { status: ex.status, outcomes: ex.outcomes, ...(ex.after ? { after: snapshotView(ex.after) } : { after: null }) };
+        const via: ExecuteVia = cfg.executeVia ?? 'agentkit';
+        const ex = await io.executeMirror(plan, decisionId, { via, policy });
+        rail.execution = { status: ex.status, via: ex.via ?? via, outcomes: ex.outcomes, ...(ex.after ? { after: snapshotView(ex.after) } : { after: null }) };
         const firstErr = ex.outcomes.find((o) => o.status !== 'SUCCESS');
         updatePlanRow(db, planRow, ex.status === 'executed' ? 'confirmed' : ex.status, { status: ex.status, txIds: ex.txIds }, firstErr?.error ?? (firstErr ? firstErr.status : undefined));
         if (ex.status === 'executed') return { status: 'executed', txIds: [...ex.txIds], rail };

@@ -198,6 +198,7 @@ async function main(): Promise<number> {
     const exec = new Executor(db, client, hotId, agentKey);
     const acct = await exec.mirror.get<{ evm_address: string }>(`/accounts/${hotId.toString()}`);
     const rail = new SaucerSwapRail(exec, hotId.toString(), acct.evm_address);
+    log('executor: rail transactions are Hedera Agent Kit tool calls (plugin liquidityos-saucerswap; LiquidityOsPolicy + recorder hooks) submitted by ExecutorStrategy → Executor.run (persisted intent, pre-generated tx id)');
 
     // 4. Reconcile before any new action.
     const rec = await reconcileActions(db, exec.mirror, { readOnly: flags.dryRun, log });

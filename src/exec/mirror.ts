@@ -10,6 +10,9 @@
  *
  * Pure:  shapeFromBook, tick helpers, rangeTicks, planMirror, checkPlan (via the policy gate).
  * I/O:   railSnapshot (read-only mirror-node calls), executeMirror (submits transactions).
+ *        executeMirror `via: 'agentkit'` makes every transaction a call of a liquidityos-saucerswap Hedera Agent
+ *        Kit tool (src/adapters/agentkit: policy + recorder hooks) that still ends in Executor.run; the live
+ *        worker uses it by default (src/live/hooks.ts `executeVia`), scripts and tests default to the direct path.
  *
  * The WHBAR contract 0.0.15057 is never called or approved (SaucerSwap advisory); planMirror throws
  * if any id it would touch equals it.
@@ -18,12 +21,11 @@ import { appendFileSync, mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ROOT } from '../config/env.ts';
 import { TESTNET } from '../config/constants.ts';
-import { readCpPool } from '../data/readers.ts';
 import { amountsV2, holdingsOf, navUsd, valueV1, valueV2 } from '../engine/clmm.ts';
 import type { BookState, CandidateKind } from '../engine/contract.ts';
 import { actionChecks, type ActionCheckResult } from '../policy/gate.ts';
-import type { PolicyConfig } from '../policy/config.ts';
-import type { SaucerSwapRail } from '../venues/saucerswap.ts';
+import { DEFAULT_POLICY, type PolicyConfig } from '../policy/config.ts';
+import type { RailRoute, SaucerSwapRail } from '../venues/saucerswap.ts';
 import type { TxOutcome } from './tx.ts';
 
 // ---------------------------------------------------------------------------------------------
@@ -219,7 +221,7 @@ export async function railSnapshot(rail: SaucerSwapRail): Promise<RailSnapshot> 
   let v1Hbar = 0;
   let S1: number | undefined;
   try {
-    const pair = await readCpPool('testnet');
+    const pair = await rail.reads.cpPool();
     S1 = pair.priceUsdPerHbar;
     const ts = BigInt(pair.totalSupply);
     if (b.v1Lp > 0n && ts > 0n) {
@@ -624,6 +626,8 @@ export interface StepOutcome {
 
 export interface MirrorExecution {
   status: 'executed' | 'partial' | 'failed';
+  /** Submission path: 'direct' (Executor.run) or 'agentkit' (liquidityos-saucerswap plugin tools → Executor). */
+  via?: string;
   txIds: string[];
   outcomes: StepOutcome[];
   after: RailSnapshot | null;
@@ -638,6 +642,16 @@ export interface ExecOpts {
   evidenceFile?: string;
   /** Log a line per tx to the console. */
   log?: (line: string) => void;
+  /**
+   * Submission path. 'agentkit': every transaction is a liquidityos-saucerswap Agent Kit tool call (policy + recorder
+   * hooks, ExecutorStrategy → the same Executor.run: persisted intent, pre-generated tx id, signed bytes).
+   * 'direct': Executor.run straight from the rail. Default: the rail as given (direct unless it carries a route).
+   */
+  via?: 'direct' | 'agentkit';
+  /** Route for via 'agentkit' (default: an AgentKitRoute over rail.exec with `policy`). */
+  agentKit?: RailRoute;
+  /** Policy for the default Agent Kit route (default DEFAULT_POLICY). */
+  policy?: PolicyConfig;
 }
 
 class StepFailed extends Error {}
@@ -655,7 +669,19 @@ async function waitAllowance(rail: SaucerSwapRail, tokenId: string, spender: str
  * Execute a plan sequentially; stop at the first failure. Pool and balances are re-read right
  * before each swap / mint / add, and min-outs and amounts come from that fresh state.
  */
-export async function executeMirror(rail: SaucerSwapRail, plan: RailPlan, decisionId: string, opts: ExecOpts = {}): Promise<MirrorExecution> {
+export async function executeMirror(railIn: SaucerSwapRail, plan: RailPlan, decisionId: string, opts: ExecOpts = {}): Promise<MirrorExecution> {
+  let rail = railIn;
+  if (opts.via === 'direct') rail = railIn.via(undefined);
+  else if (opts.via === 'agentkit') {
+    let route = opts.agentKit;
+    if (!route) {
+      // Loaded on demand so read-only users of this module (verify, API) do not load the Agent Kit.
+      const { AgentKitRoute } = await import('../adapters/agentkit/route.ts');
+      route = new AgentKitRoute({ exec: railIn.exec, hotId: railIn.hotId, hotEvm: railIn.hotEvm, policy: opts.policy ?? DEFAULT_POLICY });
+    }
+    rail = railIn.via(route);
+  }
+  const via = rail.routeName;
   const name = opts.stepName ?? ((k: string) => `mirror_${k}`);
   const log = opts.log ?? (() => {});
   const outcomes: StepOutcome[] = [];
@@ -665,7 +691,7 @@ export async function executeMirror(rail: SaucerSwapRail, plan: RailPlan, decisi
 
   const record = (kind: string, o: TxOutcome, extra: Record<string, unknown> = {}): void => {
     const step = name(kind);
-    appendEvidence(step, o, { decisionId, txKind: kind, ...extra, ...(opts.evidenceExtra ?? {}) }, opts.evidenceFile);
+    appendEvidence(step, o, { decisionId, txKind: kind, ...extra, ...(via !== 'direct' ? { via } : {}), ...(opts.evidenceExtra ?? {}) }, opts.evidenceFile);
     const so: StepOutcome = { step, txId: o.txId, hashscan: o.hashscan, status: o.status };
     if (o.gasUsed !== undefined) so.gasUsed = o.gasUsed;
     if (o.feeTinybar !== undefined) so.feeHbar = o.feeTinybar / 1e8;
@@ -690,7 +716,7 @@ export async function executeMirror(rail: SaucerSwapRail, plan: RailPlan, decisi
     try {
       switch (st.kind) {
         case 'v2-exit': {
-          const x = await rail.v2Exit(st.serial, st.liquidity, decisionId);
+          const x = await rail.v2Exit(st.serial, st.liquidity, decisionId, Number(slip));
           record('v2_exit', x.outcome, { serial: st.serial, liquidity: st.liquidity, expected: x.expected });
           break;
         }
@@ -718,7 +744,7 @@ export async function executeMirror(rail: SaucerSwapRail, plan: RailPlan, decisi
             const quote = await rail.v2QuoteExactIn(TESTNET.tokens.WHBAR.evm, TESTNET.tokens.USDC.evm, amountIn);
             const minOut = (quote * (10_000n - slip)) / 10_000n;
             if (minOut <= 0n) throw new StepFailed('swap: quoted minOut is 0');
-            const o = await rail.v2SwapHbarForUsdc(amountIn, minOut, decisionId);
+            const o = await rail.v2SwapHbarForUsdc(amountIn, minOut, decisionId, Number(slip));
             record('v2_swap_hbar_usdc', o, { hbarIn: amountIn, quotedUsdc: quote, minOut });
           } else {
             const amountIn = usdcRaw(Math.min(st.amountIn, toUsdc(b.usdc)));
@@ -727,7 +753,7 @@ export async function executeMirror(rail: SaucerSwapRail, plan: RailPlan, decisi
             const minOut = (quote * (10_000n - slip)) / 10_000n;
             if (minOut <= 0n) throw new StepFailed('swap: quoted minOut is 0');
             await approve(USDC_ID, ROUTER_V2, amountIn);
-            const o = await rail.v2SwapUsdcForHbar(amountIn, minOut, decisionId);
+            const o = await rail.v2SwapUsdcForHbar(amountIn, minOut, decisionId, Number(slip));
             record('v2_swap_usdc_hbar', o, { usdcIn: amountIn, quotedHbar: quote, minOut });
           }
           break;
@@ -744,13 +770,13 @@ export async function executeMirror(rail: SaucerSwapRail, plan: RailPlan, decisi
             throw new StepFailed(`v2-mint: zero liquidity at tick ${state.tick} for [${st.tickLower},${st.tickUpper}] with ${fmt(a0, 2)} USDC / ${fmt(a1, 2)} HBAR`);
           }
           await approve(USDC_ID, NPM, q.amount0Desired);
-          const m = await rail.v2Mint(q, decisionId);
+          const m = await rail.v2Mint(q, decisionId, { slippageBps: Number(slip) });
           record('v2_mint', m.outcome, { tick: state.tick, tickLower: q.tickLower, tickUpper: q.tickUpper, serial: m.serial, liquidity: m.liquidity, amount0: m.amount0, amount1: m.amount1 });
           break;
         }
         case 'v1-add': {
           const b = await rail.balances();
-          const pair = await readCpPool('testnet');
+          const pair = await rail.reads.cpPool();
           const reserve = plan.gasReserveHbar + feesFrom(i);
           const availHbar = Math.max(0, toHbar(b.hbarTinybar) - reserve);
           const S1 = pair.priceUsdPerHbar;
@@ -768,7 +794,12 @@ export async function executeMirror(rail: SaucerSwapRail, plan: RailPlan, decisi
       failed = true;
       if (!(err instanceof StepFailed)) {
         // Thrown before a tx outcome existed (e.g. a read or an approval that threw).
-        outcomes.push({ step: name(st.kind.replace('-', '_')), txId: '', hashscan: '', status: 'ERROR', error: err instanceof Error ? err.message : String(err) });
+        // An Agent Kit tool error may carry the id of a submitted transaction whose outcome is unknown: keep it on
+        // the step for the operator (its actions row stays 'unknown' until reconciled), but, like the direct path,
+        // do not list it among the executed txIds.
+        const unknownTx = (err as { transactionId?: unknown } | null)?.transactionId;
+        const txId = typeof unknownTx === 'string' ? unknownTx : '';
+        outcomes.push({ step: name(st.kind.replace('-', '_')), txId, hashscan: '', status: 'ERROR', error: err instanceof Error ? err.message : String(err) });
       } else if (!outcomes.length || outcomes[outcomes.length - 1]!.status === 'SUCCESS') {
         outcomes.push({ step: name(st.kind.replace('-', '_')), txId: '', hashscan: '', status: 'ERROR', error: err.message });
       }
@@ -784,5 +815,5 @@ export async function executeMirror(rail: SaucerSwapRail, plan: RailPlan, decisi
   }
   const anySuccess = outcomes.some((o) => o.status === 'SUCCESS');
   const status: MirrorExecution['status'] = !failed ? 'executed' : anySuccess ? 'partial' : 'failed';
-  return { status, txIds, outcomes, after };
+  return { status, via, txIds, outcomes, after };
 }

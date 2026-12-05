@@ -37,6 +37,11 @@ export interface TxOutcome {
   hashscan: string;
 }
 
+export interface RunOptions {
+  /** Called once the intent row, tx id and signed bytes are persisted, right before submission. Must not throw. */
+  onSubmitting?: (s: { actionId: string; txId: string }) => void;
+}
+
 export function toMirrorTxId(txId: string): string {
   const [acct, ts] = txId.split('@');
   return `${acct}-${(ts ?? '').replace('.', '-')}`;
@@ -56,8 +61,12 @@ export class Executor {
     this.db.prepare(`UPDATE actions SET ${sets.join(', ')}, updated_at = @now WHERE id = @id`).run({ ...fields, now: Date.now(), id });
   }
 
-  /** Persist intent, freeze with a pre-generated tx id, sign, store bytes, submit, await receipt + mirror result. */
-  async run(kind: string, venue: string, params: unknown, tx: Transaction, decisionId?: string): Promise<TxOutcome> {
+  /**
+   * Persist intent, freeze with a pre-generated tx id, sign, store bytes, submit, await receipt + mirror result.
+   * `opts.onSubmitting` is told the action id and tx id once both (and the signed bytes) are persisted, right
+   * before the transaction is sent; callers that must never lose the id (the Agent Kit strategy) use it.
+   */
+  async run(kind: string, venue: string, params: unknown, tx: Transaction, decisionId?: string, opts: RunOptions = {}): Promise<TxOutcome> {
     const id = randomUUID();
     this.db
       .prepare(`INSERT INTO actions (id, created_at, updated_at, decision_id, kind, venue, params_json, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'proposed')`)
@@ -70,13 +79,15 @@ export class Executor {
     await frozen.sign(this.signer);
     const txIdStr = txId.toString();
     this.record(id, { status: 'submitting', tx_id: txIdStr, signed_bytes_hex: hexlify(frozen.toBytes()) });
+    try {
+      opts.onSubmitting?.({ actionId: id, txId: txIdStr });
+    } catch {
+      /* a notification callback never blocks or breaks the submission */
+    }
 
     let status = 'UNKNOWN';
     try {
-      const resp = await frozen.execute(this.client);
-      this.record(id, { status: 'pending' });
-      const receipt = await resp.getReceipt(this.client);
-      status = receipt.status.toString();
+      status = await this.send(frozen, () => this.record(id, { status: 'pending' }));
     } catch (err) {
       const e = err as { status?: { toString(): string }; message: string };
       status = e.status ? e.status.toString() : 'UNKNOWN';
@@ -109,6 +120,17 @@ export class Executor {
       error: outcome.status === 'SUCCESS' ? undefined : outcome.errorMessage ?? outcome.status,
     });
     return outcome;
+  }
+
+  /**
+   * Network step of `run`: submit the frozen, signed transaction and return the receipt status.
+   * `accepted` runs once a node accepted it (status → pending). Throws like the SDK (status errors carry `.status`).
+   */
+  protected async send(frozen: Transaction, accepted: () => void): Promise<string> {
+    const resp = await frozen.execute(this.client);
+    accepted();
+    const receipt = await resp.getReceipt(this.client);
+    return receipt.status.toString();
   }
 
   /** Poll mirror for the transaction (and its contract result when it is a contract call). */

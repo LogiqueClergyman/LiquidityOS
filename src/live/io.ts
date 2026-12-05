@@ -9,14 +9,16 @@ import { TransactionId, type Client, type PrivateKey } from '@hiero-ledger/sdk';
 import { randomUUID } from 'node:crypto';
 import { TESTNET } from '../config/constants.ts';
 import { mirrorFor, readChainlinkHbarUsd } from '../data/readers.ts';
+import { AgentKitRoute } from '../adapters/agentkit/route.ts';
 import { executeMirror, railSnapshot } from '../exec/mirror.ts';
 import { buildReceiptSubmitTx, publishReceipt } from '../ledger/receipts.ts';
 import { sha256Hex } from '../lib/hash.ts';
 import type { MirrorClient } from '../lib/mirror.ts';
-import type { DB } from '../store/db.ts';
+import { DEFAULT_POLICY, type PolicyConfig } from '../policy/config.ts';
+import { getState, type DB } from '../store/db.ts';
 import { proposeTopUp } from '../treasury/schedule.ts';
 import type { SaucerSwapRail } from '../venues/saucerswap.ts';
-import type { LiveIO, PublishOutcome } from './hooks.ts';
+import type { ExecuteVia, LiveIO, PublishOutcome } from './hooks.ts';
 import { GRADE_MAX_BYTES } from './hooks.ts';
 import { lookupTx } from './reconcile.ts';
 
@@ -36,6 +38,10 @@ export interface NetworkIOOptions {
   evidenceExtra?: Record<string, unknown>;
   /** How long to wait for HCS messages on the mirror (default 10 s). */
   hcsWaitMs?: number;
+  /** Default submission path when the caller does not pass one (default 'agentkit'). */
+  via?: ExecuteVia;
+  /** Policy of the Agent Kit route when the caller does not pass one (default DEFAULT_POLICY). */
+  policy?: PolicyConfig;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -61,11 +67,26 @@ export function networkLiveIO(o: NetworkIOOptions): LiveIO {
       return Number(b.hbarTinybar) / 1e8;
     },
     railSnapshot: () => railSnapshot(o.rail),
-    async executeMirror(plan, decisionId) {
+    async executeMirror(plan, decisionId, x = {}) {
       if (o.dryRun) noSubmit('execute a rail plan');
+      const via = x.via ?? o.via ?? 'agentkit';
+      // Agent Kit route: plugin tools + LiquidityOS policy (incl. the emergency pause, re-read before every
+      // transaction) + recorder hooks; submission is still Executor.run.
+      const agentKit =
+        via === 'agentkit'
+          ? new AgentKitRoute({
+              exec: o.rail.exec,
+              hotId: o.rail.hotId,
+              hotEvm: o.rail.hotEvm,
+              policy: x.policy ?? o.policy ?? DEFAULT_POLICY,
+              isPaused: () => getState(o.db, 'paused') === '1',
+            })
+          : undefined;
       return executeMirror(o.rail, plan, decisionId, {
         ...(o.log ? { log: o.log } : {}),
         ...(o.evidenceExtra ? { evidenceExtra: o.evidenceExtra } : {}),
+        via,
+        ...(agentKit ? { agentKit } : {}),
       });
     },
     async proposeTopUp(req) {
