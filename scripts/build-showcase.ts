@@ -11,7 +11,7 @@ import { resolve } from 'node:path';
 import Database from 'better-sqlite3';
 import { ROOT } from '../src/config/env.ts';
 import { displayLabel, loadWeeks, type ShowWeek } from '../src/showcase/data.ts';
-import { anatomySvg, decisionsSvg, indexHtml, scoreboardSvg, timelineSvg, type AnatomyStep, type Kpi } from '../src/showcase/render.ts';
+import { anatomySvg, decisionsSvg, indexHtml, insightsSvg, scoreboardSvg, timelineSvg, type AnatomyStep, type InsightCard, type Kpi } from '../src/showcase/render.ts';
 import { C } from '../src/showcase/svg.ts';
 
 const OUT = resolve(ROOT, 'showcase');
@@ -36,7 +36,7 @@ function j<T>(s: string | null | undefined): T | null {
 }
 
 /** The live auto-co-signed decision (default: the latest executed COSIGN:AUTO agent session) as anatomy steps. */
-function liveAnatomy(db: Db, cycleId?: string): { steps: AnatomyStep[]; heading: string; footer: string } | null {
+function liveAnatomy(db: Db, cycleId?: string): { steps: AnatomyStep[]; heading: string; footer: string; facts: { seq: number | null; holdWw: number | null; ww: number | null; idle: number | null } } | null {
   const row = (cycleId
     ? db.prepare('SELECT id, run_id, ts, receipt_seq, decision_json, policy_json, rail_json FROM cycles WHERE id = ?').get(cycleId)
     : db
@@ -85,7 +85,41 @@ function liveAnatomy(db: Db, cycleId?: string): { steps: AnatomyStep[]; heading:
       { title: 'Prove', color: C.rule, lines: [row.receipt_seq !== null ? `HCS receipt #${row.receipt_seq}` : 'HCS receipt', `npm run verify → ${VERIFIED} checks PASS`] },
     ],
     footer: 'The model decides; deterministic code checks every hard limit; every decision is a public, re-checkable receipt on Hedera Consensus Service.',
+    facts: { seq: row.receipt_seq, holdWw, ww, idle },
   };
+}
+
+/** Real moments: the agent's own words or the code's refusal, each with its evidence reference. */
+function insights(db: Db, weeks: readonly ShowWeek[], anat: { seq: number | null; holdWw: number | null; ww: number | null; idle: number | null } | null): InsightCard[] {
+  const cards: InsightCard[] = [];
+  if (anat && anat.holdWw !== null && anat.ww !== null) {
+    cards.push({
+      title: `Cut the pot's risk ${Math.max(1, Math.round(anat.holdWw / anat.ww))}× in one move`,
+      quote: `Doing nothing: simulated worst week ${anat.holdWw.toFixed(1)}%. Chosen target: ${anat.ww.toFixed(1)}%${anat.idle !== null ? `, idle rebalanced to ${Math.round(anat.idle * 100)}% USD` : ''}.`,
+      evidence: `LIVE TESTNET · HCS #${anat.seq ?? '?'} · verify ${VERIFIED}`,
+      verbatim: false,
+      color: C.good,
+    });
+  }
+  cards.push({
+    title: 'Found a trap in its own rule set',
+    quote: 'USD share 34.7% outside 50%±10%; every reallocation (t1, t2, t3 exit-all) keeps 34.7% — no swap possible.',
+    evidence: 'DEV_WEEK session → idleUsdShare added (commit eec9845)',
+    verbatim: true,
+    color: C.agent,
+  });
+  const blocked = db
+    .prepare(`SELECT receipt_seq, json_extract(policy_json, '$.policy') AS policy FROM cycles WHERE run_id LIKE 'live-agent-%' AND json_extract(decision_json, '$.outcome.decision.decision') = 'PROPOSE' AND json_extract(policy_json, '$.policy') LIKE 'REJECT:%' AND receipt_seq IS NOT NULL ORDER BY ts LIMIT 1`)
+    .get() as { receipt_seq: number; policy: string } | undefined;
+  if (blocked) {
+    cards.push({ title: 'Code overrules the model', quote: `The agent proposed a trade; the policy gate refused it: ${blocked.policy.replace(/^REJECT:/, '')} (market data too old to act on).`, verbatim: false, evidence: `LIVE TESTNET · HCS #${blocked.receipt_seq} · nothing executed`, color: C.bad });
+  }
+  const held = weeks
+    .flatMap((w) => (w.passes[0]?.sessions ?? []).map((s) => ({ s, w })))
+    .filter(({ s }) => !s.executed && s.decision === 'HOLD' && s.tools >= 1 && /edge|buffer|noise|after costs|beats? HOLD/i.test(s.why))
+    .sort((a, b) => b.s.tools - a.s.tools)[0];
+  if (held) cards.push({ title: 'Checked, then chose not to trade', quote: held.s.why, verbatim: true, evidence: `${held.w.title} · REPLAY · ${held.s.tools} tool checks first`, color: C.muted });
+  return cards;
 }
 
 function kpis(weeks: readonly ShowWeek[]): Kpi[] {
@@ -113,6 +147,12 @@ function main(): void {
     const svg = anatomySvg(anat.heading, anat.steps, anat.footer);
     writeFileSync(resolve(OUT, 'anatomy.svg'), svg);
     sections.push({ svg, caption: 'An LLM decides; code enforces the limits; Hedera records the proof.' });
+  }
+  const cards = insights(db, weeks, anat?.facts ?? null);
+  if (cards.length) {
+    const svg = insightsSvg('What the agent caught (and what the code refused)', cards);
+    writeFileSync(resolve(OUT, 'insights.svg'), svg);
+    sections.push({ svg, caption: 'Real moments, each with an on-chain receipt or a commit to check.' });
   }
   const sb = scoreboardSvg(weeks);
   writeFileSync(resolve(OUT, 'scoreboard.svg'), sb);

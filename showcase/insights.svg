@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="238" viewBox="0 0 1100 238" role="img" aria-label="What the agent caught (and what the code refused)" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<rect x="0.5" y="0.5" width="1099" height="237" rx="14" fill="#ffffff" stroke="#e6e9ee"/>
+<text x="24.0" y="36.0" font-size="18" font-weight="700" fill="#1f2933" text-anchor="start">What the agent caught (and what the code refused)</text>
+<rect x="24.0" y="56.0" width="341.3" height="150" rx="12" fill="#fff" stroke="#16a34a" stroke-width="2"/>
+<circle cx="44.0" cy="80.0" r="7" fill="#16a34a"/>
+<text x="60.0" y="85.0" font-size="14" font-weight="700" fill="#16a34a" text-anchor="start">Cut the pot's risk 16× in one move</text>
+<text x="38.0" y="109.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">Doing nothing: simulated worst week 22.5%. Chosen</text>
+<text x="38.0" y="125.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">target: 1.4%, idle rebalanced to 50% USD.</text>
+<text x="38.0" y="192.0" font-size="11" font-weight="400" fill="#6b7785" text-anchor="start">LIVE TESTNET · HCS #26 · verify 27/27</text>
+<rect x="379.3" y="56.0" width="341.3" height="150" rx="12" fill="#fff" stroke="#2563eb" stroke-width="2"/>
+<circle cx="399.3" cy="80.0" r="7" fill="#2563eb"/>
+<text x="415.3" y="85.0" font-size="14" font-weight="700" fill="#2563eb" text-anchor="start">Found a trap in its own rule set</text>
+<text x="393.3" y="109.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start" font-style="italic">“USD share 34.7% outside 50%±10%; every</text>
+<text x="393.3" y="125.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start" font-style="italic">reallocation (t1, t2, t3 exit-all) keeps 34.7% — no</text>
+<text x="393.3" y="141.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start" font-style="italic">swap possible.”</text>
+<text x="393.3" y="192.0" font-size="11" font-weight="400" fill="#6b7785" text-anchor="start">DEV_WEEK session → idleUsdShare added (commit eec9845)</text>
+<rect x="734.7" y="56.0" width="341.3" height="150" rx="12" fill="#fff" stroke="#dc2626" stroke-width="2"/>
+<circle cx="754.7" cy="80.0" r="7" fill="#dc2626"/>
+<text x="770.7" y="85.0" font-size="14" font-weight="700" fill="#dc2626" text-anchor="start">Code overrules the model</text>
+<text x="748.7" y="109.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">The agent proposed a trade; the policy gate refused</text>
+<text x="748.7" y="125.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">it: SNAPSHOT_STALE (market data too old to act on).</text>
+<text x="748.7" y="192.0" font-size="11" font-weight="400" fill="#6b7785" text-anchor="start">LIVE TESTNET · HCS #24 · nothing executed</text>
+</svg>

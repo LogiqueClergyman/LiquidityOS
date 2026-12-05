@@ -292,6 +292,46 @@ export function anatomySvg(heading: string, steps: readonly AnatomyStep[], foote
   return svgDoc(W, H, defs + out.join('\n'), 'anatomy of one decision');
 }
 
+export interface InsightCard {
+  title: string;
+  quote: string;
+  /** true = the agent's own words (shown in quotes, italic); false = a fact from the record. */
+  verbatim: boolean;
+  evidence: string;
+  color: string;
+}
+
+/** "What the agent caught": a strip of cards, each one real moment (a quote from the agent or the code) + evidence. */
+export function insightsSvg(heading: string, cards: readonly InsightCard[]): string {
+  const W = 1100;
+  const cols = Math.min(cards.length, 4);
+  const gap = 14;
+  const L = 24;
+  const cw = (W - 2 * L - gap * (cols - 1)) / cols;
+  const ch = 150;
+  const rows = Math.ceil(cards.length / cols);
+  const H = 64 + rows * (ch + gap) + 10;
+  const out: string[] = [text(24, 36, heading, { size: 18, weight: 700 })];
+  cards.forEach((c, i) => {
+    const bx = L + (i % cols) * (cw + gap);
+    const by = 56 + Math.floor(i / cols) * (ch + gap);
+    out.push(`<rect x="${n(bx)}" y="${n(by)}" width="${n(cw)}" height="${ch}" rx="12" fill="#fff" stroke="${c.color}" stroke-width="2"/>`);
+    out.push(`<circle cx="${n(bx + 20)}" cy="${n(by + 24)}" r="7" fill="${c.color}"/>`);
+    let ly = by + 29;
+    for (const part of wrap(c.title, Math.floor(cw / 8.2), 2)) {
+      out.push(text(bx + 36, ly, part, { size: 14, weight: 700, fill: c.color }));
+      ly += 18;
+    }
+    ly += 6;
+    for (const part of wrap(c.verbatim ? `“${c.quote}”` : c.quote, Math.floor(cw / 6.6), 4)) {
+      out.push(text(bx + 14, ly, part, { size: 12, italic: c.verbatim }));
+      ly += 16;
+    }
+    out.push(text(bx + 14, by + ch - 14, c.evidence.slice(0, Math.floor(cw / 6.2)), { size: 11, fill: C.muted }));
+  });
+  return svgDoc(W, H, out.join('\n'), heading);
+}
+
 export interface Kpi {
   big: string;
   label: string;

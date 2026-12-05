@@ -8,6 +8,8 @@ clearly beats holding, and leaves a public, re-checkable receipt for every decis
 
 ![One real decision, end to end](showcase/anatomy.svg)
 
+![What the agent caught](showcase/insights.svg)
+
 ![Risk first, then value](showcase/scoreboard.svg)
 
 Every decision, week by week: [held-out week A](showcase/timeline-h2a.svg) ·
