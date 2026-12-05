@@ -197,7 +197,7 @@ export function resultsMarkdown(i: ResultsInput): string {
     const deploying = finite.filter((r) => !(r.switches <= 1 && r.timeInRangeShare < 0.01));
     if (best && best.switches <= 1 && best.timeInRangeShare < 0.01) {
       L.push(
-        `- **What the frozen configuration does:** ${idle.map((r) => `#${r.index}`).join(', ')} behave identically on TUNE — they exit the start ±5% position to idle tokens in the first cycle (cost ${usd(-best.excessVsHoldUsd)}) and never deploy again (with λ = 0.5 and ±5–30% widths no candidate beat HOLD by the buffer), so the objective is ≈ 0; the tie is broken by the lowest index. Every configuration that deploys scored below it: their best mean daily excess (${sUsd(Math.max(...deploying.map((r) => r.meanDailyUsd)), 2)}/day) is outweighed by their worst days (daily CVaR5 between ${sUsd(Math.max(...deploying.map((r) => r.cvar5DailyUsd)))} and ${sUsd(Math.min(...deploying.map((r) => r.cvar5DailyUsd)))}). With this objective, TUNE says "do not provide liquidity"; this matches the PRD's expected regime (fees covered only ~0.64 of LVR) but it means the frozen agent is a do-nothing policy, not a range manager.`,
+        `- **What the frozen configuration does:** ${idle.map((r) => `#${r.index}`).join(', ')} behave identically on TUNE — they exit the start ±5% position to idle tokens in the first cycle (cost ${usd(-best.excessVsHoldUsd)}) and never deploy again (at no later hour did any candidate beat HOLD by the switching buffer after costs), so the objective is ≈ 0; the tie is broken by the lowest index. Every configuration that deploys scored below it: their best mean daily excess (${sUsd(Math.max(...deploying.map((r) => r.meanDailyUsd)), 2)}/day) is outweighed by their worst days (daily CVaR5 between ${sUsd(Math.max(...deploying.map((r) => r.cvar5DailyUsd)))} and ${sUsd(Math.min(...deploying.map((r) => r.cvar5DailyUsd)))}). With this objective, TUNE says "do not provide liquidity"; this matches the PRD's expected regime (fees covered only ~0.64 of LVR) but it means the frozen agent is a do-nothing policy, not a range manager.`,
       );
     } else if (finite.length > 1) {
       const top = finite.slice(0, 5);
@@ -403,7 +403,13 @@ export function resultsMarkdown(i: ResultsInput): string {
   L.push('- **No "rebalance to the start mix" action.** After an exit the book keeps whatever token mix the range left it with; the engine (scored vs its current tokens) never sees the resulting directional exposure, which dominated several TUNE outcomes (± $90–240 vs hold with ≤ 11 switches). A candidate that swaps back to a target mix, or scoring against the start-of-window tokens, would remove it.');
   if (i.tune?.feeCalibration.gradeCrossCheckAll) {
     const xa = i.tune.feeCalibration.gradeCrossCheckAll;
-    L.push(`- **Fee forecasts are optimistic.** Even after the 0.794 scalar, the chosen candidates realized ${f2(xa.ratio, 2)}× their forecast fees on TUNE (bootstrapped volume after volume spikes, time in range, and winner's-curse selection of high-forecast candidates). The engine therefore over-rates ranges whenever it is allowed to deploy (λ ≤ 0.25).`);
+    const cal = i.tune.feeCalibration.decision.apply ? i.tune.feeCalibration.decision.value : 1;
+    const calNote = cal === 1 ? 'no calibration scalar' : `the ${f2(cal, 3)} calibration scalar`;
+    if (xa.ratio >= 0.9 && xa.ratio <= 1.1) {
+      L.push(`- **Fee forecasts are roughly unbiased.** With ${calNote}, the chosen candidates realized ${f2(xa.ratio, 2)}× their forecast fees on TUNE. engine-1.0.0 forecast fees about 2.7× too high (a fixed-in-price liquidity profile with transient thin spots, and volumes not rescaled with volatility); the grades exposed it and engine-1.1.0 fixed it (see git history).`);
+    } else {
+      L.push(`- **Fee forecasts are ${xa.ratio < 1 ? 'optimistic' : 'pessimistic'}.** With ${calNote}, the chosen candidates realized ${f2(xa.ratio, 2)}× their forecast fees on TUNE (bootstrapped volume, time in range, and winner's-curse selection of high-forecast candidates).`);
+    }
   }
   L.push('- **The tuning objective selects inaction.** With daily CVaR5 weighted 0.5, every deploying configuration lost to "exit and hold" on TUNE. Whether the LLM layer or a better fee/inventory model changes that can only be judged on a new out-of-sample window: the TEST window has now been used.');
   L.push('');
