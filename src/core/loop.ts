@@ -581,6 +581,20 @@ export class AgentLoop {
     return null;
   }
 
+  /**
+   * Grade every cycle whose horizon has matured by t WITHOUT running a cycle (replay: grade the last
+   * horizon of a window from the realized data after the window end). Moves the replay clock to t;
+   * later stepTo calls must not go back before t.
+   */
+  async gradeUntil(tIn: number): Promise<number> {
+    const t = Math.floor(tIn);
+    if (!Number.isFinite(t)) throw new Error(`gradeUntil: invalid time ${tIn}`);
+    if (this.lastStepTs !== null && t < this.lastStepTs) throw new Error(`gradeUntil: time went backwards (${t} < ${this.lastStepTs})`);
+    this.lastStepTs = t;
+    this.clock?.setNow(t);
+    return this.gradeMatured(t);
+  }
+
   /** Step from `fromTs` to `toTs` every `stepSec` (default checkSec). Returns the cycles that ran. */
   async runWindow(fromTs: number, toTs: number, stepSec = this.checkSec, onCycle?: (c: CycleSummary) => void): Promise<CycleSummary[]> {
     const out: CycleSummary[] = [];

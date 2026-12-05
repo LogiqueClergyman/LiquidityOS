@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "label": "REPLAY",
+  "engineVersion": "engine-1.0.0",
+  "frozenAt": "2026-12-05T00:43:33.781Z",
+  "tuneWindow": {
+    "start": 1789171200,
+    "end": 1793750400,
+    "startIso": "2026-09-12T00:00:00Z",
+    "endIso": "2026-11-04T00:00:00Z",
+    "days": 53
+  },
+  "params": {
+    "horizonSteps": 288,
+    "paths": 2000,
+    "blockLen": 12,
+    "widths": [
+      0.05,
+      0.1,
+      0.2,
+      0.3
+    ],
+    "deployFractions": [
+      0.5,
+      1
+    ],
+    "rangeOrderWidthPct": 0.05,
+    "lambda": 0.5,
+    "bufferUsdFloor": 0.5,
+    "bufferNoiseMult": 3,
+    "reserveFloorUsd": 0,
+    "ewmaHalfLifeSteps": 288
+  },
+  "feeCalibration": 0.794,
+  "feeCalibrationDecision": {
+    "apply": true,
+    "value": 0.794,
+    "reason": "realized/modeled = 0.794 with a stable weekly bias (7 full weeks 0.706–1.012, t = -4.9): applied as feeCalibration = 0.794"
+  },
+  "combo": {
+    "index": 21,
+    "lambda": 0.5,
+    "bufferUsdFloor": 0.5,
+    "widths": [
+      0.05,
+      0.1,
+      0.2,
+      0.3
+    ]
+  },
+  "objectiveUsdPerDay": -0.023972817037157205,
+  "objective": "mean(daily excess vs hold) − 0.5 · max(0, −CVaR5(daily excess)), USD/day; daily excess = Δ(NAV − hold) per UTC day",
+  "tuneRunId": "tune-main-c21",
+  "tuneTag": "main",
+  "tunePaths": 2000,
+  "note": "Chosen on TUNE only (engine only, stub decision step). TEST uses these params unchanged with paths = 2000."
+}
