@@ -159,6 +159,18 @@ describe('verify agent mode: scripted LLM sessions (loop replay)', () => {
     expect(rep.checks.find((c) => c.name === 'LLM call')?.detail).toMatch(/not re-run: the session loop was replayed with a scripted provider/);
   }, 60_000);
 
+  it('owner-signing label: the run records manual; a run marked auto must carry COSIGN:AUTO (stored COSIGN → FAIL)', async () => {
+    const s1 = sessions()[0]!;
+    const params = JSON.parse((h.db.prepare('SELECT params_json FROM runs WHERE id = ?').get(RUN) as { params_json: string }).params_json) as { agent: { ownerSigning?: string } };
+    expect(params.agent.ownerSigning).toBe('manual');
+    const db = clone(h.db);
+    params.agent.ownerSigning = 'auto';
+    db.prepare('UPDATE runs SET params_json = ? WHERE id = ?').run(JSON.stringify(params), RUN);
+    const rep = await verifyCycle(deps(db), s1.id);
+    expect(status(rep, 'policy')).toBe('FAIL');
+    expect(rep.checks.find((c) => c.name === 'policy')?.detail).toMatch(/expected "COSIGN:AUTO" vs stored "COSIGN"/);
+  }, 60_000);
+
   it('session 2 (a rejected PROPOSE, then HOLD) verifies: both validations re-run', async () => {
     const s2 = sessions()[1]!;
     expect(dj(s2).outcome.end).toBe('HOLD');

@@ -53,6 +53,7 @@
  *   grades.json           AgentGradeJson
  */
 import { utcDay } from '../agent/budget.ts';
+import { cosignPolicy, isCosignPolicy, type OwnerSigningMode } from '../config/owner-signing.ts';
 import { DEFAULT_DRIFT_TOLERANCE, mandateDrifted, potInRange } from '../agent/callpolicy.ts';
 import { emptyUsage } from '../agent/llm/types.ts';
 import {
@@ -194,6 +195,8 @@ export interface AgentEarningOptions {
   memoryMode?: MemoryMode;
   /** Autonomy cap (USD notional) above which execution needs the owner co-sign (default policy.perActionMaxUsd). */
   autonomyCapUsd?: number;
+  /** Owner-signing mode of the run (src/config/owner-signing.ts): executed co-signed actions get policy COSIGN (manual) or COSIGN:AUTO. Default manual. */
+  ownerSigning?: OwnerSigningMode;
   triggers?: Partial<AgentTriggerConfig>;
   /** The earn-1.1.0 engine (default createEarnPolicyEngine(); tests pass a cheaper simulator). */
   policyEngine?: EarnPolicyEngine;
@@ -757,6 +760,7 @@ export class AgentModeRunner {
       maxSessionsPerDay: this.maxSessionsPerDay,
       memoryMode: this.memoryMode,
       autonomyCapUsd: this.autonomyCapUsd,
+      ownerSigning: this.c.agent.ownerSigning ?? 'manual',
       limits: { ...DEFAULT_SESSION_LIMITS, ...(this.c.agent.limits ?? {}) },
       staticCacheTtl: this.staticCacheTtl,
       provider: this.c.agent.provider ? { name: this.c.agent.provider.name, model: this.c.agent.provider.model } : null,
@@ -1272,7 +1276,7 @@ export class AgentModeRunner {
       episodeId = ep.ref;
     }
     this.persistTrackers();
-    const policyString = ex.executed && requiresCosign ? 'COSIGN' : formatPolicy(pre, ex.actionGate);
+    const policyString = ex.executed && requiresCosign ? cosignPolicy(this.c.agent.ownerSigning) : formatPolicy(pre, ex.actionGate);
     const fireSnap = { v: 1, kind: 'rule-fire', engineVersion: AGENT_ENGINE_VERSION, runId: this.c.runId, t, ruleId: rr.id, version: rr.version, rule: rr.rule, facts, action: kind, pot, market, spec: fs.spec, keep: fs.keep };
     const snapHash = hashObject(fireSnap);
     const { market: _m, ...fireRest } = fireSnap;
@@ -1304,7 +1308,7 @@ export class AgentModeRunner {
       snapshotJson,
       evaluationJson: JSON.stringify({ kind: 'rule-fire', engineVersion: AGENT_ENGINE_VERSION, facts, action, costUsd: b.costUsd, items: b.items, kept: b.kept, notionalUsd: gate.notionalUsd }),
       decisionJson: { mode: 'agent', decider: this.decider, kind: 'rule-fire', cycleKind: 'rule-fire', trigger: ['RULE_FIRE'], rule: { id: rr.id, version: rr.version, rule: rr.rule }, facts, action: kind, reason, spec: fs.spec, keep: fs.keep, requiresCosign, executed: ex.executed, suspended, episodeId, grade: ex.executed ? grade : null },
-      policyJson: { policy: policyString, pass: policyString === 'PASS' || policyString === 'COSIGN', inputs: preInputs, pre, blockedExecute: !ex.executed, anomalies: [], ...(ex.actionGate ? { action: ex.actionGate } : {}), ...(ex.blockedBy ? { blockedBy: ex.blockedBy } : {}) },
+      policyJson: { policy: policyString, pass: policyString === 'PASS' || isCosignPolicy(policyString), inputs: preInputs, pre, blockedExecute: !ex.executed, anomalies: [], ...(ex.actionGate ? { action: ex.actionGate } : {}), ...(ex.blockedBy ? { blockedBy: ex.blockedBy } : {}) },
       triggered: true,
       chosen: `${rr.id}:${kind}`,
       action: ex.executed ? 'EXECUTE' : 'HOLD',
@@ -1654,7 +1658,7 @@ export class AgentModeRunner {
     };
 
     // ── persistence ──
-    const policyString = executed && build?.requiresCosign ? 'COSIGN' : formatPolicy(pre, ex.actionGate);
+    const policyString = executed && build?.requiresCosign ? cosignPolicy(this.c.agent.ownerSigning) : formatPolicy(pre, ex.actionGate);
     const transcriptHash = outcome.transcriptHash !== '' ? outcome.transcriptHash : null;
     const sessionRows = run
       ? {
@@ -1709,7 +1713,7 @@ export class AgentModeRunner {
         fires: d.fires,
         grade,
       },
-      policyJson: { policy: policyString, pass: policyString === 'PASS' || policyString === 'COSIGN', inputs: d.preInputs, pre, blockedExecute: decision.decision === 'PROPOSE' && !executed, anomalies: d.anomalies, ...(ex.actionGate ? { action: ex.actionGate } : {}), ...(blockedBy ? { blockedBy } : {}) },
+      policyJson: { policy: policyString, pass: policyString === 'PASS' || isCosignPolicy(policyString), inputs: d.preInputs, pre, blockedExecute: decision.decision === 'PROPOSE' && !executed, anomalies: d.anomalies, ...(ex.actionGate ? { action: ex.actionGate } : {}), ...(blockedBy ? { blockedBy } : {}) },
       triggered: true,
       chosen: executed ? chosenLabel : 'HOLD',
       action: executed ? 'EXECUTE' : 'HOLD',

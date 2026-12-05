@@ -37,6 +37,7 @@ import { checkPortfolioPlan, planPortfolioMirror, portfolioNotionalUsd, shapeFro
 import { buildReceiptV2, type ReceiptV2Fields } from '../ledger/receipts-v2.ts';
 import { canonicalJson, sha256Hex } from '../lib/hash.ts';
 import type { PolicyConfig } from '../policy/config.ts';
+import { cosignPolicy, type OwnerSigningMode } from '../config/owner-signing.ts';
 import { formatPolicy, turnoverToday, utcDayStart, type PreDecisionResult } from '../policy/gate.ts';
 import { getState, setState, type DB } from '../store/db.ts';
 import { listScheduleRows, type ScheduleRow } from '../treasury/schedule.ts';
@@ -53,6 +54,12 @@ export interface AgentLiveHookConfig extends EarnLiveHookConfig {
   approvalTtlSec?: number;
   /** HBAR amount of an approval-only schedule (the plan needs no top-up; default 1). */
   approvalHbar?: number;
+  /**
+   * Owner-signing mode (src/config/owner-signing.ts). 'auto' (testnet only): the IO co-signs every schedule with the
+   * owner key, so an approval or top-up executes at creation and the action proceeds in the same cycle; executed
+   * co-signed actions carry the policy 'COSIGN:AUTO'. Default 'manual'.
+   */
+  ownerSigning?: OwnerSigningMode;
 }
 
 export interface AgentLiveHooks extends LiveHooks {
@@ -258,6 +265,10 @@ export function createAgentLiveHooks(cfg: AgentLiveHookConfig, io: AgentLiveIO):
       // 4. Owner co-sign: an approval for this decision, else propose one.
       const nowMs = nowSec * 1000;
       let execPolicy = policy;
+      const auto = cfg.ownerSigning === 'auto';
+      let toppedUp = false;
+      const approvalTxIds: string[] = [];
+      if (auto) rail.ownerSigning = 'auto';
       if (needsCosign) {
         const { granted, pending } = findApproval(db, key, nowSec, cfg.approvalTtlSec ?? DEFAULT_APPROVAL_TTL_SEC);
         const cap = granted ? approvedNotional(granted.reason) : null;
@@ -266,6 +277,18 @@ export function createAgentLiveHooks(cfg: AgentLiveHookConfig, io: AgentLiveIO):
           execPolicy = approvedPolicy(policy, gate.notionalUsd);
           rail.approval = { granted: true, scheduleId: granted.schedule_id, rowId: granted.id, approvedNotionalUsd: cap, executedAt: granted.executed_at, key };
           log(`execute ${decisionId}: owner approval ${granted.schedule_id ?? granted.id} (co-signed) consumed for ${label}`);
+        } else if (pending && auto && io.cosignSchedule && pending.schedule_id && pending.scheduled_tx_id) {
+          // Auto mode: co-sign the open approval (e.g. left from a manual-mode run) and use it now.
+          const c = await io.cosignSchedule({ scheduleId: pending.schedule_id, scheduledTxId: pending.scheduled_tx_id, rowId: pending.id });
+          if (c.status !== 'SUCCESS') {
+            rail.approval = { granted: false, auto: true, scheduleId: pending.schedule_id, rowId: pending.id, autoCosign: c, key };
+            return { status: 'failed', txIds: c.signTxId ? [c.signTxId] : [], reasons: [`AUTO_COSIGN_FAILED: approval ${pending.schedule_id} inner status ${c.status}${c.error ? ` (${c.error.slice(0, 120)})` : ''}`], rail };
+          }
+          setState(db, `agent_approval_used:${pending.id}`, decisionId);
+          execPolicy = approvedPolicy(policy, gate.notionalUsd);
+          toppedUp = gate.requiresTopUp && (pending.amount_hbar ?? 0) >= gate.topUpHbar;
+          rail.approval = { granted: true, auto: true, reusedPending: true, scheduleId: pending.schedule_id, rowId: pending.id, autoCosign: c, key };
+          log(`execute ${decisionId}: owner approval ${pending.schedule_id} co-signed automatically (OWNER_SIGNING=auto) and consumed for ${label}`);
         } else if (pending) {
           const id = pending.schedule_id ?? pending.id;
           rail.approval = { granted: false, reused: true, scheduleId: pending.schedule_id, rowId: pending.id, expiresAt: pending.expires_at, key };
@@ -277,40 +300,72 @@ export function createAgentLiveHooks(cfg: AgentLiveHookConfig, io: AgentLiveIO):
           const memo = `${APPROVAL_PREFIX}${key}`.slice(0, 100);
           const reason = `${APPROVAL_PREFIX}${key} cycle ${decisionId}: agent ${x.kind} ${label} notional=${gate.notionalUsd.toFixed(2)} (> autonomy / per-action cap); top-up ${gate.requiresTopUp ? gate.topUpHbar : 0} HBAR`;
           const p = await io.proposeTopUp({ amountHbar, expirySec: policy.scheduleExpirySec, memo, reason });
-          rail.approval = { granted: false, proposed: true, scheduleId: p.scheduleId, amountHbar, key };
-          rail.topUp = { ...p, amountHbar, cosign: `npm run cosign -- ${p.scheduleId}` };
-          log(`execute ${decisionId}: owner approval proposed for ${label} (notional $${r2(gate.notionalUsd)}): schedule ${p.scheduleId} (${amountHbar} HBAR treasury → hot) ${p.hashscan}`);
-          log(`>>> owner co-sign required: npm run cosign -- ${p.scheduleId}`);
-          return {
-            status: 'needs-cosign',
-            txIds: p.identical ? [] : [p.txId],
-            reasons: [`NEEDS_COSIGN: ${label} needs the owner's approval (notional $${r2(gate.notionalUsd)}); schedule ${p.scheduleId} proposed; co-sign with npm run cosign -- ${p.scheduleId}`],
-            rail,
-          };
+          if (auto) {
+            // Auto mode: the owner key signed the ScheduleCreate; the approval executed at creation (or failed).
+            const c = p.autoCosigned;
+            rail.topUp = { ...p, amountHbar, auto: true };
+            if (!c || c.status !== 'SUCCESS' || !p.rowId) {
+              rail.approval = { granted: false, auto: true, proposed: true, scheduleId: p.scheduleId, amountHbar, autoCosign: c ?? null, key };
+              return { status: 'failed', txIds: p.identical ? [] : [p.txId], reasons: [`AUTO_COSIGN_FAILED: approval schedule ${p.scheduleId} inner status ${c?.status ?? 'not co-signed'}${c?.error ? ` (${c.error.slice(0, 120)})` : ''}`], rail };
+            }
+            setState(db, `agent_approval_used:${p.rowId}`, decisionId);
+            execPolicy = approvedPolicy(policy, gate.notionalUsd);
+            toppedUp = gate.requiresTopUp;
+            approvalTxIds.push(...(p.identical ? [] : [p.txId]), ...(c.signTxId ? [c.signTxId] : []));
+            rail.approval = { granted: true, auto: true, proposed: true, scheduleId: p.scheduleId, rowId: p.rowId, amountHbar, approvedNotionalUsd: Number(gate.notionalUsd.toFixed(2)), autoCosign: c, key };
+            log(`execute ${decisionId}: owner approval for ${label} (notional $${r2(gate.notionalUsd)}) co-signed automatically (OWNER_SIGNING=auto): schedule ${p.scheduleId} executed, ${amountHbar} HBAR treasury → hot ${p.hashscan}`);
+          } else {
+            rail.approval = { granted: false, proposed: true, scheduleId: p.scheduleId, amountHbar, key };
+            rail.topUp = { ...p, amountHbar, cosign: `npm run cosign -- ${p.scheduleId}` };
+            log(`execute ${decisionId}: owner approval proposed for ${label} (notional $${r2(gate.notionalUsd)}): schedule ${p.scheduleId} (${amountHbar} HBAR treasury → hot) ${p.hashscan}`);
+            log(`>>> owner co-sign required: npm run cosign -- ${p.scheduleId}`);
+            return {
+              status: 'needs-cosign',
+              txIds: p.identical ? [] : [p.txId],
+              reasons: [`NEEDS_COSIGN: ${label} needs the owner's approval (notional $${r2(gate.notionalUsd)}); schedule ${p.scheduleId} proposed; co-sign with npm run cosign -- ${p.scheduleId}`],
+              rail,
+            };
+          }
         }
       }
 
       // 5. Not enough HBAR on the hot account: scheduled treasury → hot top-up, owner co-sign.
-      if (gate.requiresTopUp) {
+      if (gate.requiresTopUp && !toppedUp) {
         const open = listScheduleRows(db, ['pending', 'submitting', 'unknown']).find((r) => r.expires_at !== null && toMs(r.expires_at) > nowMs + 60_000);
-        if (open) {
+        if (open && auto && io.cosignSchedule && open.schedule_id && open.scheduled_tx_id && (open.amount_hbar ?? 0) >= gate.topUpHbar) {
+          const c = await io.cosignSchedule({ scheduleId: open.schedule_id, scheduledTxId: open.scheduled_tx_id, rowId: open.id });
+          rail.topUp = { reused: true, auto: true, scheduleId: open.schedule_id, amountHbar: open.amount_hbar, needHbar: gate.topUpHbar, autoCosign: c };
+          if (c.status !== 'SUCCESS') return { status: 'failed', txIds: c.signTxId ? [c.signTxId] : [], reasons: [`AUTO_COSIGN_FAILED: top-up ${open.schedule_id} inner status ${c.status}`], rail };
+          if (c.signTxId) approvalTxIds.push(c.signTxId);
+          log(`execute ${decisionId}: pending top-up ${open.schedule_id} co-signed automatically (OWNER_SIGNING=auto)`);
+        } else if (auto) {
+          const memo = `lqos:topup:${decisionId}`.slice(0, 100);
+          const reason = `cycle ${decisionId}: agent ${label} needs ${r2(plan.needsHbar)} HBAR + reserve ${gasReserveHbar}; hot ${r2(snap.hot.HBAR)} HBAR (auto co-sign)`;
+          const p = await io.proposeTopUp({ amountHbar: gate.topUpHbar, expirySec: policy.scheduleExpirySec, memo, reason });
+          const c = p.autoCosigned;
+          rail.topUp = { ...p, amountHbar: gate.topUpHbar, auto: true };
+          if (!c || c.status !== 'SUCCESS') return { status: 'failed', txIds: p.identical ? [] : [p.txId], reasons: [`AUTO_COSIGN_FAILED: top-up schedule ${p.scheduleId} inner status ${c?.status ?? 'not co-signed'}`], rail };
+          approvalTxIds.push(...(p.identical ? [] : [p.txId]), ...(c.signTxId ? [c.signTxId] : []));
+          log(`execute ${decisionId}: top-up ${gate.topUpHbar} HBAR co-signed automatically (OWNER_SIGNING=auto): schedule ${p.scheduleId} executed ${p.hashscan}`);
+        } else if (open) {
           const id = open.schedule_id ?? open.id;
           rail.topUp = { reused: true, scheduleId: open.schedule_id, amountHbar: open.amount_hbar, expiresAt: open.expires_at, status: open.status, needHbar: gate.topUpHbar };
           log(`execute ${decisionId}: a top-up is already waiting for the owner's co-sign → npm run cosign -- ${id}`);
           return { status: 'needs-cosign', txIds: [], reasons: [`NEEDS_COSIGN: pending top-up ${id} (${open.amount_hbar ?? '?'} HBAR); co-sign with npm run cosign -- ${id}`], rail };
+        } else {
+          const memo = `lqos:topup:${decisionId}`.slice(0, 100);
+          const reason = `cycle ${decisionId}: agent ${label} needs ${r2(plan.needsHbar)} HBAR + reserve ${gasReserveHbar}; hot ${r2(snap.hot.HBAR)} HBAR`;
+          const p = await io.proposeTopUp({ amountHbar: gate.topUpHbar, expirySec: policy.scheduleExpirySec, memo, reason });
+          rail.topUp = { ...p, amountHbar: gate.topUpHbar, cosign: `npm run cosign -- ${p.scheduleId}` };
+          log(`execute ${decisionId}: proposed top-up ${gate.topUpHbar} HBAR (schedule ${p.scheduleId}) ${p.hashscan}`);
+          log(`>>> owner co-sign required: npm run cosign -- ${p.scheduleId}`);
+          return {
+            status: 'needs-cosign',
+            txIds: p.identical ? [] : [p.txId],
+            reasons: [`NEEDS_COSIGN: top-up ${gate.topUpHbar} HBAR proposed as schedule ${p.scheduleId}; co-sign with npm run cosign -- ${p.scheduleId}`],
+            rail,
+          };
         }
-        const memo = `lqos:topup:${decisionId}`.slice(0, 100);
-        const reason = `cycle ${decisionId}: agent ${label} needs ${r2(plan.needsHbar)} HBAR + reserve ${gasReserveHbar}; hot ${r2(snap.hot.HBAR)} HBAR`;
-        const p = await io.proposeTopUp({ amountHbar: gate.topUpHbar, expirySec: policy.scheduleExpirySec, memo, reason });
-        rail.topUp = { ...p, amountHbar: gate.topUpHbar, cosign: `npm run cosign -- ${p.scheduleId}` };
-        log(`execute ${decisionId}: proposed top-up ${gate.topUpHbar} HBAR (schedule ${p.scheduleId}) ${p.hashscan}`);
-        log(`>>> owner co-sign required: npm run cosign -- ${p.scheduleId}`);
-        return {
-          status: 'needs-cosign',
-          txIds: p.identical ? [] : [p.txId],
-          reasons: [`NEEDS_COSIGN: top-up ${gate.topUpHbar} HBAR proposed as schedule ${p.scheduleId}; co-sign with npm run cosign -- ${p.scheduleId}`],
-          rail,
-        };
       }
 
       // 6. Execute (intent row first: its notional feeds today's turnover).
@@ -325,10 +380,11 @@ export function createAgentLiveHooks(cfg: AgentLiveHookConfig, io: AgentLiveIO):
       rail.execution = { status: ex.status, via: ex.via ?? via, outcomes: ex.outcomes, after: ex.after ? portfolioSnapshotView(ex.after) : null };
       const firstErr = ex.outcomes.find((o) => o.status !== 'SUCCESS');
       updatePlanRow(db, planRow, ex.status === 'executed' ? 'confirmed' : ex.status, { status: ex.status, txIds: ex.txIds }, firstErr?.error ?? (firstErr ? firstErr.status : undefined));
-      if (ex.status === 'executed') return { status: 'executed', txIds: [...ex.txIds], ...(needsCosign ? { policy: 'COSIGN' } : {}), rail };
+      // Auto mode: the approval / top-up schedule transactions are part of this action's record (receipt txIds).
+      if (ex.status === 'executed') return { status: 'executed', txIds: [...approvalTxIds, ...ex.txIds], ...(needsCosign ? { policy: cosignPolicy(cfg.ownerSigning) } : {}), rail };
       return {
         status: 'failed',
-        txIds: [...ex.txIds],
+        txIds: [...approvalTxIds, ...ex.txIds],
         reasons: [`RAIL_${ex.status.toUpperCase()}: ${firstErr ? `${firstErr.step} ${firstErr.status}${firstErr.error ? ` (${firstErr.error.slice(0, 160)})` : ''}` : 'execution did not complete'}`],
         rail,
       };

@@ -12,7 +12,7 @@
  *   memHead        memory chain head (hash) at the decision; memWrite = the session's memory write hash or null
  *   decision       'HOLD' | 'PROPOSE:<targetHash>' | 'RULE:<ruleId>:<recentre|exit>:<targetHash>' where targetHash =
  *                  hashObject({ target, rule }) (TargetSpec + rule, real keys) — the executed (or blocked) proposal
- *   policy         'PASS' | 'COSIGN' | 'REJECT:<codes>'
+ *   policy         'PASS' | 'COSIGN' | 'COSIGN:AUTO' (owner key held by the worker, testnet) | 'REJECT:<codes>'
  *
  * Size control: when the receipt exceeds 1,000 bytes the free-text part of a REJECT policy is shortened first (as v1),
  * then the transaction id list is replaced by one digest entry `#<n>:<sha256(jcs(txIds))[0..32]>`; still too large
@@ -73,14 +73,14 @@ export const ReceiptV2Schema = z.strictObject({
   memHead: hex64,
   memWrite: hexOrNull,
   decision: z.string().regex(/^(HOLD|PROPOSE:[0-9a-f]{64}|RULE:R\d+:(recentre|exit):[0-9a-f]{64})$/),
-  policy: z.string().regex(/^(PASS|COSIGN|REJECT:.*)$/s).max(CAP.policy),
+  policy: z.string().regex(/^(PASS|COSIGN(?::AUTO)?|REJECT:.*)$/s).max(CAP.policy),
   txIds: z.array(z.string().max(CAP.txId)),
   bookNavUsd: z.number().nullable(),
   decisionHash: hex64,
 });
 
 const FieldsSchema = ReceiptV2Schema.omit({ v: true, decisionHash: true, policy: true, txIds: true, decision: true }).extend({
-  policy: z.string().regex(/^(PASS|COSIGN|REJECT:.*)$/s),
+  policy: z.string().regex(/^(PASS|COSIGN(?::AUTO)?|REJECT:.*)$/s),
   txIds: z.array(z.string()),
   decision: z.string(),
 });

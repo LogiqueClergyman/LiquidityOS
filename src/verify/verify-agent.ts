@@ -42,6 +42,7 @@ import {
   type ToolLoopProvider,
 } from '../agentic/contract.ts';
 import { createToolImpls } from '../agentic/impls.ts';
+import { cosignPolicy, type OwnerSigningMode } from '../config/owner-signing.ts';
 import { AnthropicLoopProvider, type LoopEffort, type LoopThinking } from '../agentic/llm/anthropic-loop.ts';
 import { OpenAiLoopProvider } from '../agentic/llm/openai-loop.ts';
 import { ScriptedProvider, replayScript } from '../agentic/llm/scripted.ts';
@@ -98,6 +99,8 @@ interface RunAgentParams {
   policy: PolicyConfig | null;
   autonomyCapUsd: number | null;
   mode: string | null;
+  /** Owner-signing mode of the run (params_json.agent.ownerSigning; absent = manual). */
+  ownerSigning: OwnerSigningMode;
 }
 
 export interface AgentCheckResult {
@@ -109,13 +112,13 @@ const COMPACT_KEYS = ['ref', 'potHash', 'marketHash', 'historyHash', 'snapshotHa
 
 function runParams(db: DB, runId: string): RunAgentParams {
   const run = db.prepare('SELECT mode, params_json FROM runs WHERE id = ?').get(runId) as { mode: string; params_json: string } | undefined;
-  if (!run) return { policy: null, autonomyCapUsd: null, mode: null };
+  if (!run) return { policy: null, autonomyCapUsd: null, mode: null, ownerSigning: 'manual' };
   try {
-    const p = JSON.parse(run.params_json) as { policy?: unknown; agent?: { autonomyCapUsd?: number } };
+    const p = JSON.parse(run.params_json) as { policy?: unknown; agent?: { autonomyCapUsd?: number; ownerSigning?: string } };
     const policy = policyConfig((p.policy ?? {}) as Parameters<typeof policyConfig>[0]);
-    return { policy, autonomyCapUsd: p.agent?.autonomyCapUsd ?? policy.perActionMaxUsd, mode: run.mode };
+    return { policy, autonomyCapUsd: p.agent?.autonomyCapUsd ?? policy.perActionMaxUsd, mode: run.mode, ownerSigning: p.agent?.ownerSigning === 'auto' ? 'auto' : 'manual' };
   } catch {
-    return { policy: null, autonomyCapUsd: null, mode: run.mode };
+    return { policy: null, autonomyCapUsd: null, mode: run.mode, ownerSigning: 'manual' };
   }
 }
 
@@ -610,7 +613,7 @@ function policyCheck(db: DB, c: CycleRow, r: ReceiptV2, d: AgentDecisionJson, ma
   const preOk = canonicalJson(a) === canonicalJson(b);
   const executed = d.kind === 'session' ? d.execution?.executed === true : d.kind === 'rule-fire' ? d.executed === true : false;
   const cosign = d.kind === 'session' ? d.execution?.requiresCosign === true : d.kind === 'rule-fire' ? d.requiresCosign === true : false;
-  const expected = executed && cosign ? 'COSIGN' : formatPolicy(pre, pj.action);
+  const expected = executed && cosign ? cosignPolicy(rp.ownerSigning) : formatPolicy(pre, pj.action);
   const strOk = expected === pj.policy && expected === r.policy;
   checks.ok('policy', preOk && strOk, `${how}: ${expected}${pj.action && !pj.action.pass ? ` (executor: ${pj.action.reasons.join('; ').slice(0, 120)})` : ''}`, !preOk ? `recomputed gate ${canonicalJson({ pass: a.pass, reasons: a.reasons })} ≠ stored ${canonicalJson({ pass: b.pass, reasons: b.reasons })}`.slice(0, 400) : `expected "${expected}" vs stored "${pj.policy}" / receipt "${r.policy}"`);
 }

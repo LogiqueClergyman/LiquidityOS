@@ -189,6 +189,91 @@ describe('agent execute hook (portfolio rail)', () => {
     expect(io.calls.topUp).toHaveLength(1);
   });
 
+  describe('OWNER_SIGNING=auto (testnet)', () => {
+    /** Fake IO whose proposeTopUp co-signs at creation (like the network IO with an owner key) and records the row. */
+    function autoIO(db: DB, o: Parameters<typeof fakeEarnIO>[0] = {}, inner = 'SUCCESS'): AgentIO & { cosigned: string[]; topUpTxIds: string[] } {
+      const io = agentIO(o) as AgentIO & { cosigned: string[]; topUpTxIds: string[] };
+      const base = io.proposeTopUp.bind(io);
+      io.cosigned = [];
+      io.topUpTxIds = [];
+      io.proposeTopUp = async (req) => {
+        const p = await base(req);
+        io.topUpTxIds.push(p.txId);
+        const rowId = `auto-${io.calls.topUp.length}`;
+        insertScheduleRow(db, { id: rowId, schedule_id: p.scheduleId, scheduled_tx_id: p.scheduledTxId, amount_hbar: req.amountHbar, expires_at: (io.nowSec() + req.expirySec) * 1000, status: inner === 'SUCCESS' ? 'executed' : 'inner_failed', executed_at: inner === 'SUCCESS' ? io.nowSec() * 1000 : null, reason: req.reason });
+        return { ...p, rowId, autoCosigned: { status: inner, executedAtMs: inner === 'SUCCESS' ? io.nowSec() * 1000 : null } };
+      };
+      io.cosignSchedule = async (row) => {
+        io.cosigned.push(row.scheduleId);
+        db.prepare(`UPDATE schedules SET status = 'executed', executed_at = ? WHERE id = ?`).run(io.nowSec() * 1000, row.rowId);
+        return { status: inner, signTxId: `0.0.7@${T}.000000999`, executedAtMs: io.nowSec() * 1000 };
+      };
+      return io;
+    }
+
+    it('above the cap: the approval executes at creation and the action runs in the same cycle as COSIGN:AUTO', async () => {
+      const db = memDb();
+      const io = autoIO(db);
+      const req = sessionReq({ requiresCosign: true });
+      const res = await hooksFor(db, io, { ownerSigning: 'auto' }).execute(req);
+      expect(res.status).toBe('executed');
+      expect(res.policy).toBe('COSIGN:AUTO');
+      expect(io.calls.topUp).toHaveLength(1);
+      expect(io.calls.topUp[0]!.memo).toBe(`${APPROVAL_PREFIX}${approvalKey(req)}`);
+      expect(io.pcalls.execute).toHaveLength(1);
+      expect(io.pcalls.execute[0]!.opts!.policy!.perActionMaxUsd).toBeGreaterThanOrEqual(io.pcalls.execute[0]!.plan.notionalUsd);
+      const rail = res.rail as Record<string, any>;
+      expect(rail.ownerSigning).toBe('auto');
+      expect(rail.approval).toMatchObject({ granted: true, auto: true, proposed: true, scheduleId: '0.0.424242', rowId: 'auto-1' });
+      expect(getState(db, 'agent_approval_used:auto-1')).toBe('agent-live:7');
+      // the approval's ScheduleCreate leads the action's tx record (receipt txIds), then the rail transactions
+      expect(res.txIds[0]).toBe(io.topUpTxIds[0]);
+      expect(res.txIds.length).toBeGreaterThan(1);
+    });
+
+    it('a failed inner transfer fails the action (no execution, AUTO_COSIGN_FAILED)', async () => {
+      const db = memDb();
+      const io = autoIO(db, {}, 'INSUFFICIENT_PAYER_BALANCE');
+      const res = await hooksFor(db, io, { ownerSigning: 'auto' }).execute(sessionReq({ requiresCosign: true }));
+      expect(res.status).toBe('failed');
+      expect(res.reasons?.[0]).toMatch(/^AUTO_COSIGN_FAILED: .*INSUFFICIENT_PAYER_BALANCE/);
+      expect(io.pcalls.execute).toHaveLength(0);
+    });
+
+    it('a pending approval (e.g. from a manual run) is co-signed automatically and used', async () => {
+      const db = memDb();
+      const io = autoIO(db);
+      const req = sessionReq({ requiresCosign: true });
+      const nowMs = io.nowSec() * 1000;
+      insertScheduleRow(db, { id: 'row-p', schedule_id: '0.0.556', scheduled_tx_id: `0.0.7@${T}.000000001?scheduled`, amount_hbar: 1, expires_at: nowMs + 3_600_000, status: 'pending', reason: `${APPROVAL_PREFIX}${approvalKey(req)} cycle x notional=700.00` });
+      const res = await hooksFor(db, io, { ownerSigning: 'auto' }).execute(req);
+      expect(res.status).toBe('executed');
+      expect(res.policy).toBe('COSIGN:AUTO');
+      expect(io.cosigned).toEqual(['0.0.556']);
+      expect(io.calls.topUp).toHaveLength(0);
+      expect(getState(db, 'agent_approval_used:row-p')).toBe('agent-live:7');
+    });
+
+    it('a top-up only: proposed, co-signed at creation, then the plan executes in the same cycle', async () => {
+      const db = memDb();
+      const io = autoIO(db, { psnap: portfolioSnap({ hot: { USDC: 3, HBAR: 18, SAUCE: 0 } }) });
+      const res = await hooksFor(db, io, { ownerSigning: 'auto' }).execute(sessionReq());
+      expect(res.status).toBe('executed');
+      expect(res.policy).toBeUndefined(); // a top-up alone is not an above-cap approval
+      expect(io.calls.topUp[0]!.memo).toMatch(/^lqos:topup:agent-live:7/);
+      expect(io.pcalls.execute).toHaveLength(1);
+      expect((res.rail as Record<string, any>).topUp).toMatchObject({ auto: true });
+    });
+
+    it('manual mode is unchanged: needs-cosign, nothing executed, policy stays COSIGN after a manual co-sign', async () => {
+      const db = memDb();
+      const io = autoIO(db);
+      const res = await hooksFor(db, io).execute(sessionReq({ requiresCosign: true }));
+      expect(res.status).toBe('needs-cosign');
+      expect(io.pcalls.execute).toHaveLength(0);
+    });
+  });
+
   it('an approval of another decision, an expired approval or a much larger notional does not count', async () => {
     const db = memDb();
     const io = agentIO();

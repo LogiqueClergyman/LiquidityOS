@@ -70,6 +70,8 @@ export interface TopUpProposal {
   identical: boolean;
   hashscan: string;
   rowId?: string;
+  /** OWNER_SIGNING=auto: the worker co-signed with the owner key; status = inner transfer status ('SUCCESS'). */
+  autoCosigned?: { status: string; signTxId?: string; executedAtMs: number | null; error?: string };
 }
 
 export interface PublishOutcome {
@@ -92,6 +94,8 @@ export interface LiveIO {
   /** `opts.via`: submission path (see LiveHookConfig.executeVia); `opts.policy`: the policy the plugin route enforces. */
   executeMirror(plan: RailPlan, decisionId: string, opts?: ExecuteMirrorOptions): Promise<MirrorExecution>;
   proposeTopUp(req: TopUpRequest): Promise<TopUpProposal>;
+  /** OWNER_SIGNING=auto only: co-sign an existing pending schedule with the owner key (absent in manual mode). */
+  cosignSchedule?(row: { scheduleId: string; scheduledTxId: string; rowId: string }): Promise<NonNullable<TopUpProposal['autoCosigned']>>;
   publishReceipt(json: string, decisionId: string): Promise<PublishOutcome>;
   publishGrade(json: string, decisionId: string, cycle: number): Promise<PublishOutcome>;
 }

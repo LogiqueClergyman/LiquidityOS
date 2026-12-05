@@ -18,7 +18,7 @@ import { canonicalJson, sha256Hex } from '../lib/hash.ts';
 import type { MirrorClient } from '../lib/mirror.ts';
 import { DEFAULT_POLICY, type PolicyConfig } from '../policy/config.ts';
 import { getState, type DB } from '../store/db.ts';
-import { proposeTopUp } from '../treasury/schedule.ts';
+import { autoCosignSchedule, proposeTopUp } from '../treasury/schedule.ts';
 import type { PortfolioRail } from '../venues/portfolio-rail.ts';
 import type { SaucerSwapRail } from '../venues/saucerswap.ts';
 import type { ExecuteVia, LiveIO, PublishOutcome } from './hooks.ts';
@@ -47,6 +47,8 @@ export interface NetworkIOOptions {
   via?: ExecuteVia;
   /** Policy of the Agent Kit route when the caller does not pass one (default DEFAULT_POLICY). */
   policy?: PolicyConfig;
+  /** OWNER_SIGNING=auto (testnet only): the owner key co-signs every proposed schedule at creation. */
+  ownerKey?: PrivateKey;
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -107,6 +109,7 @@ export function networkLiveIO(o: NetworkIOOptions): LiveIO {
         memo: req.memo,
         db: o.db,
         reason: req.reason,
+        ...(o.ownerKey ? { ownerKey: o.ownerKey } : {}),
       });
       return {
         scheduleId: p.scheduleId,
@@ -116,8 +119,17 @@ export function networkLiveIO(o: NetworkIOOptions): LiveIO {
         identical: p.identical,
         hashscan: p.hashscan,
         ...(p.rowId ? { rowId: p.rowId } : {}),
+        ...(p.autoCosigned ? { autoCosigned: p.autoCosigned } : {}),
       };
     },
+    ...(o.ownerKey
+      ? {
+          async cosignSchedule(row: { scheduleId: string; scheduledTxId: string; rowId: string }) {
+            if (o.dryRun) noSubmit('co-sign a schedule');
+            return autoCosignSchedule({ client: o.client, ownerKey: o.ownerKey as PrivateKey, scheduleId: row.scheduleId, scheduledTxId: row.scheduledTxId, db: o.db, rowId: row.rowId });
+          },
+        }
+      : {}),
     async publishReceipt(json, decisionId) {
       if (o.dryRun) noSubmit('publish an HCS receipt');
       if (!o.topicId) throw new Error('HCS_TOPIC_ID is not set: cannot publish receipts');

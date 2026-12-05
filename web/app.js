@@ -896,6 +896,16 @@
     if (mRows.length) b.append(dl(mRows));
 
     b.append(el('h3', {}, 'Pending co-sign approvals'));
+    if (s.ownerSigning === 'auto') {
+      b.append(
+        el(
+          'p',
+          { class: 'small', style: 'margin:0 0 6px 0' },
+          el('strong', {}, 'Owner signing: AUTO (testnet only). '),
+          'This worker holds the owner key and co-signs approvals and top-ups itself; such actions are labelled COSIGN:AUTO in their HCS receipts. Switch to OWNER_SIGNING=manual beyond testnet.',
+        ),
+      );
+    }
     const pending = arr(s.pendingSchedules);
     if (!pending.length) {
       b.append(

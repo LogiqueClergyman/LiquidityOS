@@ -1,5 +1,6 @@
 import { AccountId, Client, Hbar, PrivateKey } from '@hiero-ledger/sdk';
 import { env, ownerEnv, requireEnv } from '../config/env.ts';
+import { parseOperatorKey } from '../config/owner-signing.ts';
 
 /** Agent client: operator = hot account, signer = agent key. Used by the executor only. */
 export function agentClient(): { client: Client; hotId: AccountId; agentKey: PrivateKey } {
@@ -11,10 +12,11 @@ export function agentClient(): { client: Client; hotId: AccountId; agentKey: Pri
   return { client, hotId, agentKey };
 }
 
-/** Owner client (Portal account). Only for setup and co-sign scripts — never the worker. */
+/** Owner client (Portal account). For setup and co-sign scripts; the worker loads the owner key only in
+ *  OWNER_SIGNING=auto (testnet-only, src/config/owner-signing.ts). */
 export function ownerClient(): { client: Client; ownerId: AccountId; ownerKey: PrivateKey } {
   const { OPERATOR_ID, OPERATOR_KEY } = ownerEnv();
-  const ownerKey = OPERATOR_KEY.startsWith('30') && OPERATOR_KEY.length > 70 ? PrivateKey.fromStringDer(OPERATOR_KEY) : PrivateKey.fromStringECDSA(OPERATOR_KEY);
+  const ownerKey = parseOperatorKey(OPERATOR_KEY);
   const ownerId = AccountId.fromString(OPERATOR_ID);
   const client = Client.forTestnet().setOperator(ownerId, ownerKey);
   // SDK 2.91 validates via Long.toInt(): values above ~21.47 HBAR overflow int32 and are rejected.

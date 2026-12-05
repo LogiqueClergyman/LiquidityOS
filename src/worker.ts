@@ -44,7 +44,8 @@ import { resolve } from 'node:path';
 import { LlmBudget } from './agent/budget.ts';
 import { createFallbackProvider, createProviderOrStub } from './agent/llm/factory.ts';
 import type { LlmProvider } from './agent/llm/types.ts';
-import { env, requireEnv, ROOT } from './config/env.ts';
+import { env, ownerEnv, requireEnv, ROOT } from './config/env.ts';
+import { loadAutoOwnerKey, resolveOwnerSigning } from './config/owner-signing.ts';
 import { AGENT_ENGINE_VERSION, type ToolLoopProvider } from './agentic/contract.ts';
 import { createLoopProvider } from './agentic/llm/factory.ts';
 import { AGENT_SOURCE_SERIES } from './agentic/snapshot.ts';
@@ -227,6 +228,9 @@ async function main(): Promise<number> {
   }
   const appetite = flags.appetite ?? agentP?.appetite ?? 'balanced';
   const policy = DEFAULT_POLICY;
+  // Owner signing (src/config/owner-signing.ts): manual (default) or auto (testnet only: the worker holds the owner key).
+  const ownerSigning = resolveOwnerSigning(e.OWNER_SIGNING, flags.ownerSigning, e.HEDERA_NETWORK);
+  const ownerKey = ownerSigning === 'auto' && !flags.dryRun ? loadAutoOwnerKey(ownerEnv, e.OWNER_PUBLIC_KEY).ownerKey : undefined;
 
   // 3. DB + lock.
   const db = openDb();
@@ -253,6 +257,9 @@ async function main(): Promise<number> {
           ? 'EARNING MODE: pot MAINNET SHADOW (PAPER) across pools 9 / V1 160 / 2 / V1 156 · rail: LIVE TESTNET twins of the four pools'
           : 'book: MAINNET SHADOW (PAPER) on mainnet pool 9 · rail: LIVE TESTNET pool 91 (mirror mode D2)',
       flags.dryRun ? 'DRY RUN: reads mainnet + testnet; submits NO transactions and NO HCS messages' : 'LIVE: executed decisions submit real Hedera TESTNET transactions and HCS receipts',
+      ownerSigning === 'auto'
+        ? 'OWNER SIGNING: AUTO (testnet only) — this worker holds the owner key and co-signs approvals / top-ups itself; receipts say COSIGN:AUTO. Use OWNER_SIGNING=manual for anything beyond testnet.'
+        : 'OWNER SIGNING: MANUAL — the owner key never enters this process; approvals / top-ups wait for npm run cosign',
     ]);
     log(`hot ${hotId.toString()}${e.TREASURY_ID ? `, treasury ${e.TREASURY_ID}` : ''}${e.HCS_TOPIC_ID ? `, receipts topic ${e.HCS_TOPIC_ID} ${hashscanTopic(e.HCS_TOPIC_ID)}` : ''}`);
     log(`engine ${ENGINE_VERSION} frozen ${frozen.frozenAt ?? '?'} (${frozen.tuneRunId ?? '?'}): λ=${frozen.params.lambda} buffer=$${frozen.params.bufferUsdFloor} widths=${frozen.params.widths.join('/')} paths=${frozen.params.paths} horizon=${frozen.params.horizonSteps}×5m feeCalibration=${frozen.feeCalibration}`);
@@ -351,6 +358,7 @@ async function main(): Promise<number> {
       evidenceExtra: { runId },
       ...(e.TREASURY_ID ? { treasuryId: e.TREASURY_ID } : {}),
       ...(e.HCS_TOPIC_ID ? { topicId: e.HCS_TOPIC_ID } : {}),
+      ...(ownerKey ? { ownerKey } : {}),
     };
     // Testnet staking node of the earning rail: EARN_STAKE_NODE_ID (process env) > frozen file rail.stakeNodeId > 0.
     const envNode = process.env.EARN_STAKE_NODE_ID;
@@ -358,7 +366,7 @@ async function main(): Promise<number> {
     const stakeNodeId = envNode !== undefined ? Number(envNode) : (agentP?.rail.stakeNodeId ?? frozenEarn?.rail.stakeNodeId ?? 0);
     const hooks: LiveHooks = agentP
       ? createAgentLiveHooks(
-          { ...hookCfg, stakeNodeId, ...(agentP.rail.sauceSwapVenue ? { sauceSwapVenue: agentP.rail.sauceSwapVenue } : {}) },
+          { ...hookCfg, stakeNodeId, ownerSigning, ...(agentP.rail.sauceSwapVenue ? { sauceSwapVenue: agentP.rail.sauceSwapVenue } : {}) },
           networkAgentLiveIO({ ...ioOpts, portfolioRail: new PortfolioRail(rail) }),
         )
       : frozenEarn
@@ -382,6 +390,7 @@ async function main(): Promise<number> {
           ...(agentP.session.maxMemoryCalls !== undefined ? { maxMemoryCalls: agentP.session.maxMemoryCalls } : {}),
           ...(agentP.session.memoryMode ? { memoryMode: agentP.session.memoryMode } : {}),
           ...(agentP.session.autonomyCapUsd !== undefined ? { autonomyCapUsd: agentP.session.autonomyCapUsd } : {}),
+          ownerSigning,
           staticCacheTtl: agentP.session.staticCacheTtl ?? '5m',
           invoker: agentP.session.invoker ?? 'agent-kit',
           triggers: agentP.triggers,
@@ -406,7 +415,11 @@ async function main(): Promise<number> {
         ? { earning: { params: frozenEarn.params, costs: frozenEarn.costs, source: psource, mandate: frozenEarn.mandate }, callPolicy: frozenEarn.callPolicy }
         : {}),
     };
-    if (agentP) log(`agent rail: four testnet twins (config/pools.testnet.json), staking node ${stakeNodeId}; v2 receipts on the receipts topic; above the autonomy cap → owner approval (npm run cosign)`);
+    if (agentP) {
+      log(
+        `agent rail: four testnet twins (config/pools.testnet.json), staking node ${stakeNodeId}; v2 receipts on the receipts topic; above the autonomy cap → ${ownerSigning === 'auto' ? 'owner approval co-signed automatically (OWNER_SIGNING=auto, receipts COSIGN:AUTO)' : 'owner approval (npm run cosign)'}`,
+      );
+    }
     if (frozenEarn) log(`earning rail: four testnet twins (config/pools.testnet.json), staking node ${stakeNodeId}, LLM call policy ${JSON.stringify(frozenEarn.callPolicy)}`);
 
     let loop: AgentLoop;

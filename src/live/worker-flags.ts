@@ -8,6 +8,7 @@
  *              appetite, else balanced). EARNING_MODE=1 in the environment is ignored in agent mode; --earning with
  *              --agent / --decider is an error (one mode per run).
  *   --default-params   only with --dry-run in earning or agent mode (a read-only demo on the code defaults)
+ *   --owner-signing manual|auto   overrides OWNER_SIGNING (auto = testnet only: the worker co-signs with the owner key)
  */
 import type { RiskAppetite } from '../agentic/contract.ts';
 import type { AgentDecider } from '../core/loop-agent.ts';
@@ -28,6 +29,8 @@ export interface WorkerFlags {
   appetite?: RiskAppetite;
   /** --dry-run (earning / agent mode) only: the code defaults instead of the frozen params. */
   defaultParams: boolean;
+  /** --owner-signing manual|auto (overrides OWNER_SIGNING; auto is testnet-only, src/config/owner-signing.ts). */
+  ownerSigning?: 'manual' | 'auto';
 }
 
 export function parseWorkerFlags(argv: readonly string[], env: Readonly<Record<string, string | undefined>> = {}): WorkerFlags {
@@ -56,6 +59,11 @@ export function parseWorkerFlags(argv: readonly string[], env: Readonly<Record<s
     defaultParams: argv.includes('--default-params'),
   };
   if (appetiteRaw !== undefined) f.appetite = appetiteRaw as RiskAppetite;
+  const signing = val('--owner-signing');
+  if (argv.includes('--owner-signing')) {
+    if (signing !== 'manual' && signing !== 'auto') throw new Error('--owner-signing must be manual or auto');
+    f.ownerSigning = signing;
+  }
   const run = val('--run');
   if (run !== undefined) {
     if (!run || run.startsWith('--')) throw new Error('--run needs a run id');

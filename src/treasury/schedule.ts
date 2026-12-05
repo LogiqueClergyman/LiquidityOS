@@ -23,8 +23,10 @@ import {
   ScheduleCreateTransaction,
   ScheduleDeleteTransaction,
   ScheduleId,
+  ScheduleSignTransaction,
   Timestamp,
   TransactionId,
+  TransactionReceiptQuery,
   TransferTransaction,
   type Client,
   type Key,
@@ -329,6 +331,69 @@ export interface ProposeTopUpArgs {
   nowMs?: number;
   /** Max fee for the ScheduleCreate in HBAR (default 5; observed ≈ 0.215). */
   maxFeeHbar?: number;
+  /**
+   * OWNER_SIGNING=auto (testnet only): the owner key also signs the ScheduleCreate. Signatures on the create apply to the
+   * scheduled transfer, which then has both treasury signatures and executes at creation (waitForExpiry false). An
+   * IDENTICAL_SCHEDULE_ALREADY_CREATED answer is co-signed with a ScheduleSign instead. The inner transfer is confirmed
+   * with a receipt query of the scheduled transaction id and the row is marked executed.
+   */
+  ownerKey?: PrivateKey;
+}
+
+/** Result of an automatic owner co-sign (OWNER_SIGNING=auto). */
+export interface AutoCosignResult {
+  /** Inner transfer status: 'SUCCESS' when the treasury → hot transfer executed. */
+  status: string;
+  /** ScheduleSign tx id when the existing (identical) schedule had to be co-signed separately. */
+  signTxId?: string;
+  executedAtMs: number | null;
+  error?: string;
+}
+
+/** Receipt status of the scheduled (inner) transaction, read from the network (no mirror lag). */
+async function innerReceiptStatus(client: Client, scheduledTxId: string): Promise<string> {
+  const rc = await new TransactionReceiptQuery().setTransactionId(TransactionId.fromString(scheduledTxId)).execute(client);
+  return rc.status.toString();
+}
+
+/**
+ * Owner co-sign of an existing schedule (OWNER_SIGNING=auto): ScheduleSign paid by the client operator (hot) and signed
+ * by the owner key, then the inner transfer's receipt. Updates the `schedules` row when db/rowId are given.
+ */
+export async function autoCosignSchedule(args: { client: Client; ownerKey: PrivateKey; scheduleId: string; scheduledTxId: string; db?: DB; rowId?: string; maxFeeHbar?: number }): Promise<AutoCosignResult> {
+  let signTxId: string | undefined;
+  try {
+    const tx = new ScheduleSignTransaction().setScheduleId(ScheduleId.fromString(args.scheduleId)).setMaxTransactionFee(new Hbar(args.maxFeeHbar ?? 2)).freezeWith(args.client);
+    await tx.sign(args.ownerKey);
+    const resp = await tx.execute(args.client);
+    signTxId = resp.transactionId.toString();
+    await resp.getReceipt(args.client);
+  } catch (err) {
+    const status = (err as SdkError)?.status?.toString();
+    // Already executed (both signatures present) or already signed by the owner: read the inner receipt below.
+    if (status !== 'SCHEDULE_ALREADY_EXECUTED' && status !== 'NO_NEW_VALID_SIGNATURES') {
+      return { status: status ?? 'UNKNOWN', ...(signTxId ? { signTxId } : {}), executedAtMs: null, error: (err as Error)?.message?.slice(0, 200) ?? String(err) };
+    }
+  }
+  return finishAutoCosign(args.client, args.scheduledTxId, args.db, args.rowId, signTxId);
+}
+
+async function finishAutoCosign(client: Client, scheduledTxId: string, db: DB | undefined, rowId: string | undefined, signTxId?: string): Promise<AutoCosignResult> {
+  let status: string;
+  try {
+    status = await innerReceiptStatus(client, scheduledTxId);
+  } catch (err) {
+    return { status: 'UNKNOWN', ...(signTxId ? { signTxId } : {}), executedAtMs: null, error: `inner receipt: ${((err as Error)?.message ?? String(err)).slice(0, 200)}` };
+  }
+  const executedAtMs = status === 'SUCCESS' ? Date.now() : null;
+  if (db && rowId) {
+    try {
+      updateScheduleRow(db, rowId, status === 'SUCCESS' ? { status: 'executed', executed_at: executedAtMs } : { status: 'inner_failed' });
+    } catch {
+      /* the network outcome stands; refreshScheduleRows reconciles the row later */
+    }
+  }
+  return { status, ...(signTxId ? { signTxId } : {}), executedAtMs };
 }
 
 export interface ProposeTopUpResult {
@@ -343,6 +408,8 @@ export interface ProposeTopUpResult {
   identical: boolean;
   rowId?: string;
   hashscan: string;
+  /** OWNER_SIGNING=auto: the owner co-sign outcome (inner transfer status). */
+  autoCosigned?: AutoCosignResult;
 }
 
 export class ScheduleProposalError extends Error {
@@ -379,6 +446,7 @@ export async function proposeTopUp(args: ProposeTopUpArgs): Promise<ProposeTopUp
   built.tx.setTransactionId(txIdObj).setMaxTransactionFee(new Hbar(args.maxFeeHbar ?? 5));
   built.tx.freezeWith(args.client);
   await built.tx.sign(args.agentKey); // 1 of the 2 treasury signatures (also the hot payer signature)
+  if (args.ownerKey) await built.tx.sign(args.ownerKey); // OWNER_SIGNING=auto: 2 of 2 → executes at creation
 
   const rowId = args.db ? (args.rowId ?? randomUUID()) : undefined;
   if (args.db && rowId) {
@@ -430,6 +498,13 @@ export async function proposeTopUp(args: ProposeTopUpArgs): Promise<ProposeTopUp
   }
   mark({ schedule_id: scheduleId, scheduled_tx_id: finalScheduledTxId, status: 'pending' });
 
+  let autoCosigned: AutoCosignResult | undefined;
+  if (args.ownerKey) {
+    autoCosigned = identical
+      ? await autoCosignSchedule({ client: args.client, ownerKey: args.ownerKey, scheduleId, scheduledTxId: finalScheduledTxId, ...(args.db ? { db: args.db } : {}), ...(rowId ? { rowId } : {}) })
+      : await finishAutoCosign(args.client, finalScheduledTxId, args.db, rowId);
+  }
+
   const out: ProposeTopUpResult = {
     scheduleId,
     scheduledTxId: finalScheduledTxId,
@@ -440,6 +515,7 @@ export async function proposeTopUp(args: ProposeTopUpArgs): Promise<ProposeTopUp
     hashscan: hashscanSchedule(scheduleId),
   };
   if (rowId) out.rowId = rowId;
+  if (autoCosigned) out.autoCosigned = autoCosigned;
   return out;
 }
 

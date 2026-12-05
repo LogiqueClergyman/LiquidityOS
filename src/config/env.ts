@@ -24,7 +24,9 @@ const optional = z
 /**
  * Agent runtime environment (.env). Deliberately has NO owner/operator key: the owner's key
  * lives only in .env.owner and is read only by owner scripts (setup, co-sign). That keeps the
- * 2-of-2 treasury meaningful — the agent process can never produce the owner's signature.
+ * 2-of-2 treasury meaningful — the agent process can never produce the owner's signature —
+ * unless OWNER_SIGNING=auto (testnet only, src/config/owner-signing.ts): then the worker reads
+ * .env.owner itself and every action it co-signs is labelled COSIGN:AUTO on-chain.
  */
 const EnvSchema = z.object({
   HEDERA_NETWORK: z.enum(['testnet']).default('testnet'),
@@ -34,6 +36,8 @@ const EnvSchema = z.object({
   HCS_TOPIC_ID: optional,
   OWNER_ID: optional,
   OWNER_PUBLIC_KEY: optional,
+  /** manual (default) | auto — testnet only; see src/config/owner-signing.ts. */
+  OWNER_SIGNING: z.enum(['manual', 'auto']).default('manual'),
   LLM_PROVIDER: z.enum(['anthropic', 'openai-compatible', 'stub']).default('stub'),
   ANTHROPIC_API_KEY: optional,
   ANTHROPIC_BASE_URL: optional,

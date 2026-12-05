@@ -1148,6 +1148,7 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
       ...(earning ? { earning } : {}),
       ...(agent ? { agent } : {}),
       pendingSchedules: pending,
+      ownerSigning: safeEnv()?.OWNER_SIGNING ?? 'manual',
       llm: {
         day,
         spentTodayUsd: num(llm.committed) ?? 0,
