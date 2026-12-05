@@ -44,13 +44,18 @@ import { policyLimits, type PolicyConfig } from '../policy/config.ts';
 import { policyFlagsRecord, type PreDecisionResult } from '../policy/gate.ts';
 import type { DecisionOutput } from '../types.ts';
 import { bookShapeId, type LoopDecisionRecord, type TriggerResult } from './context.ts';
+import type { AgentEarningOptions } from './loop-agent.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Options
 // ---------------------------------------------------------------------------------------------
 
-/** LoopOptions.earning: run the EARNING path for the whole run. */
-export interface EarningOptions {
+/**
+ * LoopOptions.earning: run the EARNING path for the whole run. With `decider` set ('engine' | 'agent') the run is an
+ * AGENT-MODE run (earn-1.1.0, src/core/loop-agent.ts; the agent fields are `AgentEarningOptions`); without it the
+ * earn-1.0.0 path below, unchanged.
+ */
+export interface EarningOptions extends AgentEarningOptions {
   params: EarnParams;
   costs?: EarnCostModel;
   source: PortfolioDataSource;

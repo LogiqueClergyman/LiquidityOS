@@ -13,6 +13,13 @@ import type { DB } from '../../store/db.ts';
 import { jcs } from '../session/canonical.ts';
 import { sha256Hex } from '../../lib/hash.ts';
 
+/** Two rule specs are the same rule when they differ at most in their expiry (a renewal). */
+export function sameRuleSpec(a: StandingRule, b: StandingRule): boolean {
+  const { expiresInH: _a, ...ra } = a;
+  const { expiresInH: _b, ...rb } = b;
+  return jcs(ra) === jcs(rb);
+}
+
 export const GENESIS_HASH = '0'.repeat(64);
 
 export const MEM_KINDS = ['EPISODE', 'OUTCOME', 'NOTE', 'NOTE_RETIRE', 'HYPOTHESIS', 'HYPOTHESIS_CLOSE', 'PLAN', 'RULE', 'RULE_STATE', 'RULE_FIRE', 'OWNER', 'SEED', 'CLEAR'] as const;
@@ -242,6 +249,15 @@ export function applyToView(v: MemoryView, e: MemEvent): void {
       if (ep) {
         if (o.day === 1) ep.out1 = o;
         else ep.out7 = o;
+        // A rule fire's day-1 outcome becomes the fire's result (auto-suspend reads it): net = realized excess vs HOLD.
+        if (o.day === 1 && ep.kind === 'RULE' && ep.ruleId) {
+          const r = v.rules.get(ep.ruleId);
+          const f = r?.fires.find((x) => x.t === ep.ts);
+          if (f) {
+            f.netVsHoldUsd = o.realUsd;
+            f.regretUsd = o.regretUsd;
+          }
+        }
       }
       break;
     }
@@ -275,11 +291,17 @@ export function applyToView(v: MemoryView, e: MemEvent): void {
     case 'RULE': {
       const r = p as unknown as RulePayload;
       const prev = v.rules.get(r.id);
+      // A renewal (identical spec apart from the expiry) keeps the fire history, so results keep counting and an
+      // auto-suspended rule cannot be revived just by renewing it (effectiveRuleStatus re-derives SUSPENDED from the fires).
+      // Only a live renewal carries history (previous version ACTIVE/SUSPENDED and not yet expired): a suspension
+      // therefore lasts until the rule expires (≤ 72 h cool-down); after that the same rule may be tried afresh.
+      const live = prev !== undefined && (prev.status === 'ACTIVE' || prev.status === 'SUSPENDED') && e.ts < prev.expiresTs;
+      const fires = live && prev && sameRuleSpec(prev.rule, r.rule) ? prev.fires.map((f) => ({ ...f })) : [];
       if (prev && (prev.status === 'ACTIVE' || prev.status === 'SUSPENDED')) {
         prev.status = 'RETIRED';
         prev.statusReason = 'REPLACED';
       }
-      v.rules.set(r.id, { ...r, seq: e.seq, status: 'ACTIVE', statusReason: null, fires: [] });
+      v.rules.set(r.id, { ...r, seq: e.seq, status: 'ACTIVE', statusReason: null, fires });
       break;
     }
     case 'RULE_STATE': {
@@ -655,7 +677,16 @@ export function applyToCache(db: DB, e: MemEvent): void {
     }
     case 'OUTCOME': {
       const o = p as unknown as OutcomeInput;
-      if (o.day === 1) db.prepare('UPDATE mem_episodes SET matured1 = 1, real1 = ?, regret1 = ?, pct1 = ? WHERE run_id = ? AND id = ?').run(o.realUsd, o.regretUsd, o.pct, run, o.id);
+      if (o.day === 1) {
+        db.prepare('UPDATE mem_episodes SET matured1 = 1, real1 = ?, regret1 = ?, pct1 = ? WHERE run_id = ? AND id = ?').run(o.realUsd, o.regretUsd, o.pct, run, o.id);
+        // rule fire results (cache of the view logic above): add the fire's day-1 net to its rule
+        const epRow = db.prepare("SELECT kind, rule_id FROM mem_episodes WHERE run_id = ? AND id = ?").get(run, o.id) as { kind: string; rule_id: string | null } | undefined;
+        if (epRow && epRow.kind === 'RULE' && epRow.rule_id) {
+          db.prepare(
+            'UPDATE mem_rules SET net_vs_hold_usd = COALESCE(net_vs_hold_usd, 0) + ? WHERE run_id = ? AND id = ? AND version = (SELECT MAX(version) FROM mem_rules WHERE run_id = ? AND id = ?)',
+          ).run(o.realUsd, run, epRow.rule_id, run, epRow.rule_id);
+        }
+      }
       else
         db.prepare(
           'UPDATE mem_episodes SET matured7 = 1, real7 = ?, regret7 = ?, pct7 = ?, dev_vs_engine7 = ?, best7 = ?, exited7 = ?, inc_ratio7 = ?, fee_ratio7 = ? WHERE run_id = ? AND id = ?',
@@ -692,11 +723,17 @@ export function applyToCache(db: DB, e: MemEvent): void {
       break; // derived from the log only
     case 'RULE': {
       const r = p as unknown as RulePayload;
+      // renewal with an identical spec carries fires/results over (same rule as the view logic)
+      const prevRow = db
+        .prepare('SELECT spec_json, status, expires_ts, fires_total, last_fire_ts, net_vs_hold_usd FROM mem_rules WHERE run_id = ? AND id = ? ORDER BY version DESC LIMIT 1')
+        .get(run, r.id) as { spec_json: string; status: string; expires_ts: number; fires_total: number; last_fire_ts: number | null; net_vs_hold_usd: number | null } | undefined;
+      const liveRow = prevRow && (prevRow.status === 'ACTIVE' || prevRow.status === 'SUSPENDED') && e.ts < prevRow.expires_ts;
+      const carry = liveRow && prevRow && sameRuleSpec(JSON.parse(prevRow.spec_json) as StandingRule, r.rule) ? prevRow : undefined;
       setRuleStatus(db, run, r.id, null, ['ACTIVE', 'SUSPENDED'], 'RETIRED', 'REPLACED');
       db.prepare(
         `INSERT OR REPLACE INTO mem_rules (run_id, id, version, status, spec_json, created_session, created_ts, expires_ts, fires_total, last_fire_ts, net_vs_hold_usd, suspended_reason, event_seq)
-         VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?, ?, 0, NULL, NULL, NULL, ?)`,
-      ).run(run, r.id, r.version, jcs(r.rule), r.sessionN, r.createdTs, r.expiresTs, e.seq);
+         VALUES (?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+      ).run(run, r.id, r.version, jcs(r.rule), r.sessionN, r.createdTs, r.expiresTs, carry?.fires_total ?? 0, carry?.last_fire_ts ?? null, carry?.net_vs_hold_usd ?? null, e.seq);
       break;
     }
     case 'RULE_STATE': {

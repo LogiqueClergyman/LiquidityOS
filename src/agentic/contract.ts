@@ -228,6 +228,12 @@ export interface PolicySimRequest {
   seedHex: string;
   /** Rules treated as renewed for the whole horizon (no expiry exit). Default true (owner decision 2026-12-06). */
   renewRules?: boolean;
+  /**
+   * Standing rules that keep managing the CURRENT pot under HOLD (the pot's ACTIVE rules whose pool is held as a V2 leg).
+   * Without them HOLD would be simulated as a static pot while the same pot under its own rule appears as a "variant",
+   * making the engine flip between the two. Default none.
+   */
+  holdRules?: StandingRule[];
 }
 
 export interface PolicySimRow {

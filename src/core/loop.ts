@@ -112,6 +112,9 @@ import { DEFAULT_COSTS } from '../engine/costs.ts';
 import { ENGINE_VERSION, evaluate } from '../engine/evaluate.ts';
 import { calibrationReport, gradeDecision, type DecisionGrade } from '../grading/grade.ts';
 import { buildReceipt, type Receipt, type ReceiptFields } from '../ledger/receipts.ts';
+import type { ReceiptV2Fields } from '../ledger/receipts-v2.ts';
+import { AGENT_ENGINE_VERSION } from '../agentic/contract.ts';
+import { AgentModeRunner, type AgentCycleExtras, type AgentExecuteRequest, type AgentReportExtras } from './loop-agent.ts';
 import { hashObject, sha256Hex } from '../lib/hash.ts';
 import type { PolicyConfig } from '../policy/config.ts';
 import { formatPolicy, type PreDecisionResult } from '../policy/gate.ts';
@@ -207,11 +210,17 @@ export interface LoopHooks {
   check?(t: number, a: { book: BookState }): Promise<CheckResult>;
   /**
    * Live: mirror the decision on the testnet rail. The book switches ONLY on 'executed'. Default: paper only.
-   * Earning runs pass an `EarnExecuteRequest` (mode 'earning'); base runs the unchanged `ExecuteRequest`.
+   * Earning runs pass an `EarnExecuteRequest` (mode 'earning'); base runs the unchanged `ExecuteRequest`; agent-mode
+   * runs (earning.decider) an `AgentExecuteRequest` (mode 'agent'; `requiresCosign` → the owner co-sign path).
    */
-  execute?(x: ExecuteRequest | EarnExecuteRequest): Promise<ExecuteResult>;
+  execute?(x: ExecuteRequest | EarnExecuteRequest | AgentExecuteRequest): Promise<ExecuteResult>;
   /** Live: publish the HCS receipt. Returns its sequence number when known. */
   publishReceipt?(fields: ReceiptFields, cycleId: string): Promise<{ sequence?: number; txId?: string } | null>;
+  /**
+   * Live, agent-mode runs (earning.decider): publish a v2 receipt (src/ledger/receipts-v2.ts; one per cycles row —
+   * hourly cycles, sessions and rule fires). Absent: the built receipt is only stored in decision_json.receipt.
+   */
+  publishReceiptV2?(fields: ReceiptV2Fields, cycleId: string): Promise<{ sequence?: number; txId?: string } | null>;
   /** Live: publish a compact grade referencing the decision's receipt. */
   publishGrade?(grade: DecisionGrade, cycle: { id: string; seq: number; ts: number; receiptSeq?: number }): Promise<void>;
   log?(msg: string): void;
@@ -311,6 +320,8 @@ export interface CycleSummary {
   durationMs: number;
   /** Earning runs only. */
   earning?: EarnCycleExtras;
+  /** Agent-mode runs only (earning.decider). */
+  agent?: AgentCycleExtras;
 }
 
 export interface EarnCycleExtras {
@@ -420,6 +431,8 @@ export interface RunReport {
     switches: number;
     calibration: EarnCalibrationReport | null;
   };
+  /** Agent-mode runs only (earning.decider): sessions, fires, grades and the pot's final mark. */
+  agent?: AgentReportExtras & { final: PortfolioLedgerMark | null; switches: number };
 }
 
 /** True when the run was created with earning mode on (runs.params_json.earning.enabled). */
@@ -572,6 +585,8 @@ export class AgentLoop {
   private recent: RecentDecision[] = [];
   private lastExecuted: RecentDecision | null = null;
   private readonly gradeFailures = new Set<string>();
+  /** Agent mode (earning.decider set): the runner owns the whole cycle path. */
+  private readonly agentRunner: AgentModeRunner | null;
 
   private constructor(opts: LoopOptions) {
     if (opts.mode === 'live' && !opts.hooks?.preDecision) {
@@ -597,6 +612,27 @@ export class AgentLoop {
     this.callPolicy = this.earning || opts.callPolicy ? { ...DEFAULT_CALL_POLICY, ...(opts.callPolicy ?? {}) } : null;
     const defaultClock = this.earning && hasSetNow(this.earning.source) ? this.earning.source : hasSetNow(opts.source) ? opts.source : null;
     this.clock = opts.clock === null ? null : (opts.clock ?? defaultClock);
+    this.agentRunner =
+      this.earning && opts.earning?.decider
+        ? new AgentModeRunner({
+            db: this.db,
+            runId: this.runId,
+            mode: this.mode,
+            policy: this.policy,
+            hooks: this.hooks,
+            cycleSec: this.cycleSec,
+            checkSec: this.checkSec,
+            storeFullSnapshot: this.storeFullSnapshot,
+            bookStart: this.bookStart,
+            earning: this.earning,
+            agent: opts.earning,
+          })
+        : null;
+  }
+
+  /** The run is an agent-mode run (earning.decider set). */
+  get agentDecider(): 'engine' | 'agent' | null {
+    return this.agentRunner?.decider ?? null;
   }
 
   /** The run uses the earning path. */
@@ -623,17 +659,21 @@ export class AgentLoop {
     const earningRun = isEarningRun(db, runId);
     if (earningRun && !opts.earning) throw new Error(`AgentLoop.resume: run ${runId} is an EARNING run; pass the earning options (a run is base or earning for its whole life)`);
     if (!earningRun && opts.earning) throw new Error(`AgentLoop.resume: run ${runId} is a BASE run; it cannot be resumed in earning mode`);
+    const stored = JSON.parse(run.params_json) as { engine?: unknown; engineVersion?: string; earning?: { params?: unknown; decider?: string } };
+    if (earningRun && (stored.earning?.decider ?? null) !== (opts.earning?.decider ?? null)) {
+      throw new Error(`AgentLoop.resume: run ${runId} has decider ${stored.earning?.decider ?? 'none'}, not ${opts.earning?.decider ?? 'none'} (fixed for the run's life)`);
+    }
     const loop = new AgentLoop({ ...opts, db, runId, mode: run.mode });
-    const stored = JSON.parse(run.params_json) as { engine?: unknown; engineVersion?: string; earning?: { params?: unknown } };
     if (loop.earning) {
-      if (hashObject(stored.earning?.params) !== hashObject(loop.earning.params) || stored.engineVersion !== EARN_ENGINE_VERSION) {
+      if (hashObject(stored.earning?.params) !== hashObject(loop.earning.params) || stored.engineVersion !== (loop.agentRunner ? AGENT_ENGINE_VERSION : EARN_ENGINE_VERSION)) {
         loop.log(`resume ${runId}: earning params or engine version differ from the stored run params`);
       }
     } else if (hashObject(stored.engine) !== hashObject(opts.params) || stored.engineVersion !== ENGINE_VERSION) {
       loop.log(`resume ${runId}: engine params or version differ from the stored run params`);
     }
     db.prepare(`UPDATE runs SET status = 'running' WHERE id = ?`).run(runId);
-    loop.restore();
+    if (loop.agentRunner) loop.agentRunner.restore();
+    else loop.restore();
     return loop;
   }
 
@@ -643,6 +683,11 @@ export class AgentLoop {
     if (this.earning) {
       out.engineVersion = EARN_ENGINE_VERSION;
       out.earning = { enabled: true, params: this.earning.params, mandate: this.earning.mandate, costs: this.earning.costs };
+    }
+    if (this.earning && this.agentRunner) {
+      out.engineVersion = AGENT_ENGINE_VERSION;
+      out.earning = { enabled: true, decider: this.agentRunner.decider, params: this.earning.params, mandate: this.earning.mandate, costs: this.earning.costs };
+      out.agent = this.agentRunner.params();
     }
     if (this.callPolicy) out.callPolicy = this.callPolicy;
     return out;
@@ -739,11 +784,17 @@ export class AgentLoop {
 
   /** Earning runs: the current pot ledger (copy), or null before the first cycle / for base runs. */
   portfolioLedgerState(): PortfolioLedgerState | null {
+    if (this.agentRunner) return this.agentRunner.ledgerState();
     return this.pLedger ? clonePortfolioLedger(this.pLedger) : null;
   }
 
   get cycleCount(): number {
-    return this.seq;
+    return this.agentRunner ? this.agentRunner.cycleCount : this.seq;
+  }
+
+  /** Agent-mode runs: the runner (runtime state, memory store, engine) — tests / diagnostics. */
+  get agentMode(): AgentModeRunner | null {
+    return this.agentRunner;
   }
 
   /**
@@ -756,6 +807,7 @@ export class AgentLoop {
     if (this.lastStepTs !== null && t < this.lastStepTs) throw new Error(`stepTo: time went backwards (${t} < ${this.lastStepTs})`);
     this.lastStepTs = t;
     this.clock?.setNow(t);
+    if (this.agentRunner) return this.agentRunner.stepTo(t);
 
     const graded = await this.gradeMatured(t);
 
@@ -798,6 +850,7 @@ export class AgentLoop {
     if (this.lastStepTs !== null && t < this.lastStepTs) throw new Error(`gradeUntil: time went backwards (${t} < ${this.lastStepTs})`);
     this.lastStepTs = t;
     this.clock?.setNow(t);
+    if (this.agentRunner) return this.agentRunner.gradeUntil(t);
     return this.gradeMatured(t);
   }
 
@@ -1752,6 +1805,7 @@ export class AgentLoop {
 
   /** Aggregate report of the run from the DB. */
   report(): RunReport {
+    if (this.agentRunner) return this.agentRunner.report();
     const db = this.db;
     const id = this.runId;
     const c = db
@@ -1873,13 +1927,15 @@ export class AgentLoop {
   /** Mark the run done (window_end, report_json). Returns the stored report. */
   finish(report?: unknown): unknown {
     const rep = report ?? this.report();
-    this.db.prepare(`UPDATE runs SET status = 'done', window_end = ?, report_json = ? WHERE id = ?`).run(this.lastCycleTs, JSON.stringify(rep), this.runId);
+    const lastTs = this.agentRunner ? this.agentRunner.lastCycleTs : this.lastCycleTs;
+    this.db.prepare(`UPDATE runs SET status = 'done', window_end = ?, report_json = ? WHERE id = ?`).run(lastTs, JSON.stringify(rep), this.runId);
     return rep;
   }
 
   /** Mark the run failed. */
   fail(err: unknown): void {
     const msg = err instanceof Error ? err.message : String(err);
-    this.db.prepare(`UPDATE runs SET status = 'failed', window_end = ?, report_json = ? WHERE id = ?`).run(this.lastCycleTs, JSON.stringify({ error: msg.slice(0, 500) }), this.runId);
+    const lastTs = this.agentRunner ? this.agentRunner.lastCycleTs : this.lastCycleTs;
+    this.db.prepare(`UPDATE runs SET status = 'failed', window_end = ?, report_json = ? WHERE id = ?`).run(lastTs, JSON.stringify({ error: msg.slice(0, 500) }), this.runId);
   }
 }

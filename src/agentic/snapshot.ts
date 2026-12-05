@@ -286,11 +286,19 @@ function inputsFrom(market: PortfolioMarket, swaps: Pick<RealizedPortfolioMarket
   return { t, market, history, incentives };
 }
 
+/**
+ * Start of the trailing swap window: t − 7 d, but at least one 5-minute slot after the data floor (a realized interval
+ * needs a price strictly before its start, and nothing before the floor may be read).
+ */
+export function liquidityWindowStart(floor: number | undefined, t: number): number {
+  return Math.max(floor === undefined ? -Infinity : floor + SNAPSHOT_STEP_SEC, t - LIQUIDITY_WINDOW_SEC);
+}
+
 /** Market, history and incentives at t from a synchronous (replay) source. */
 export function loadPolicyInputs(source: SnapshotSource, t: number, opts: PolicyInputOptions = {}): PolicyInputs {
   const floor = floorOf(source, opts);
   const market = source.portfolioMarketSync(t);
-  const t0 = Math.max(floor ?? -Infinity, t - LIQUIDITY_WINDOW_SEC);
+  const t0 = liquidityWindowStart(floor, t);
   const swaps = t0 < t ? source.realizedBetweenSync(t0, t).swaps : {};
   return inputsFrom(market, swaps, t, floor, opts);
 }
@@ -299,14 +307,14 @@ export function loadPolicyInputs(source: SnapshotSource, t: number, opts: Policy
 export async function loadPolicyInputsAsync(source: AsyncSnapshotSource, t: number, opts: PolicyInputOptions = {}): Promise<PolicyInputs> {
   const floor = floorOf(source, opts);
   const market = await source.portfolioMarket(t);
-  const t0 = Math.max(floor ?? -Infinity, t - LIQUIDITY_WINDOW_SEC);
+  const t0 = liquidityWindowStart(floor, t);
   const swaps = t0 < t ? (await source.realizedBetween(t0, t)).swaps : {};
   return inputsFrom(market, swaps, t, floor, opts);
 }
 
 /** The engine policy's view of a pot at t (no memory, no session fields). */
-export function enginePolicySnapshot(inputs: PolicyInputs, pot: PortfolioState, mandate: Mandate, risk: RiskBudget): EnginePolicySnapshot {
-  return { t: inputs.t, pot, market: inputs.market, history: inputs.history, incentives: inputs.incentives, mandate, risk };
+export function enginePolicySnapshot(inputs: PolicyInputs, pot: PortfolioState, mandate: Mandate, risk: RiskBudget, activeRules: readonly ActiveRule[] = []): EnginePolicySnapshot {
+  return { t: inputs.t, pot, market: inputs.market, history: inputs.history, incentives: inputs.incentives, mandate, risk, activeRules: [...activeRules] };
 }
 
 // ───────────────────────────────────────── snapshot ─────────────────────────────────────────
@@ -368,7 +376,7 @@ export function buildSessionSnapshot(a: BuildSessionSnapshotArgs): SessionSnapsh
   if (a.incentiveTrend) opts.incentiveTrend = a.incentiveTrend;
   const inputs = a.inputs ?? loadPolicyInputs(a.source, a.t, opts);
   if (inputs.t !== a.t) throw new Error(`buildSessionSnapshot: inputs at ${inputs.t}, expected ${a.t}`);
-  const engine = a.engineChoice ?? createEarnPolicyEngine().enginePolicy(enginePolicySnapshot(inputs, a.pot, a.mandate, a.risk));
+  const engine = a.engineChoice ?? createEarnPolicyEngine().enginePolicy(enginePolicySnapshot(inputs, a.pot, a.mandate, a.risk, a.activeRules ?? []));
   return assembleSessionSnapshot(inputs, { ...a, engine });
 }
 

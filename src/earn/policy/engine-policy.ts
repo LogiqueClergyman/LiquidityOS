@@ -30,7 +30,16 @@ export const ENGINE_RERUN_PATHS = 4000;
 export const ENGINE_BUFFER_FLOOR_USD = 0.5;
 export const ENGINE_SE_MULT = 2;
 
-export type EnginePolicySnapshot = Pick<SessionSnapshot, 't' | 'pot' | 'market' | 'history' | 'incentives' | 'mandate' | 'risk'>;
+/**
+ * The engine policy's / validator's view of a pot. `activeRules` (optional): the pot's ACTIVE standing rules — they keep
+ * managing the current pot under HOLD, so HOLD is simulated with them (PolicySimRequest.holdRules).
+ */
+export type EnginePolicySnapshot = Pick<SessionSnapshot, 't' | 'pot' | 'market' | 'history' | 'incentives' | 'mandate' | 'risk'> & { activeRules?: SessionSnapshot['activeRules'] };
+
+/** Rules that manage the current pot under HOLD (ACTIVE only). */
+export function holdRulesOf(snap: Pick<EnginePolicySnapshot, 'activeRules'>): StandingRule[] {
+  return (snap.activeRules ?? []).filter((r) => r.status === 'ACTIVE').map((r) => r.rule);
+}
 
 export interface EnginePolicyDeps {
   simulate: SimulatePolicy;
@@ -130,6 +139,7 @@ export function chooseEnginePolicy(snap: EnginePolicySnapshot, deps: EnginePolic
   const nav = navUsd(snap.pot, S, snap.market.R);
   const key = snapshotKey(snap);
   const simSnap = { pot: snap.pot, market: snap.market, history: snap.history, incentives: snap.incentives, t: snap.t };
+  const holdRules = holdRulesOf(snap);
   const skipped: string[] = [];
   const runnable: Array<{ v: MenuVariant; start: PortfolioState; costUsd: number }> = [];
   for (const v of engineMenu()) {
@@ -158,6 +168,7 @@ export function chooseEnginePolicy(snap: EnginePolicySnapshot, deps: EnginePolic
       variants: chunk.map((c) => ({ id: c.v.id, start: c.start, entryCostUsd: c.costUsd, rules: c.v.rule ? [c.v.rule] : [] })),
       paths: ENGINE_PATHS,
       seedHex,
+      holdRules,
     });
     const hold = sim.rows.find((r) => r.id === 'HOLD') ?? sim.rows[0];
     if (bi === 0 && hold) {
@@ -170,7 +181,7 @@ export function chooseEnginePolicy(snap: EnginePolicySnapshot, deps: EnginePolic
       let risk = deps.checkRisk(row, stressLossesOf(sim, c.v.id), snap.risk, nav);
       let rerun = false;
       if (risk.codes.includes('MC_NOISE')) {
-        const sim2 = deps.simulate(simSnap, { horizonDays: 7, variants: [{ id: c.v.id, start: c.start, entryCostUsd: c.costUsd, rules: c.v.rule ? [c.v.rule] : [] }], paths: ENGINE_RERUN_PATHS, seedHex });
+        const sim2 = deps.simulate(simSnap, { horizonDays: 7, variants: [{ id: c.v.id, start: c.start, entryCostUsd: c.costUsd, rules: c.v.rule ? [c.v.rule] : [] }], paths: ENGINE_RERUN_PATHS, seedHex, holdRules });
         const row2 = sim2.rows.find((r) => r.id === c.v.id);
         if (row2) {
           row = row2;

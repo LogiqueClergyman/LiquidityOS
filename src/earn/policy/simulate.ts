@@ -777,9 +777,12 @@ export function rowOf(run: VariantRun, nav0: number, hold?: VariantRun): PolicyS
 
 // ───────────────────────────────────────── simulatePolicy ─────────────────────────────────────────
 
-/** HOLD variant: the current pot, no costs, no rules. */
-export function holdVariant(pot: PortfolioState): PolicySimVariant {
-  return { id: 'HOLD', start: pot, entryCostUsd: 0, rules: [] };
+/** HOLD variant: the current pot, no costs; managed by the pot's active rules whose pool it holds as a V2 leg (`holdRules`). */
+export function holdVariant(pot: PortfolioState, holdRules: readonly StandingRule[] = []): PolicySimVariant {
+  const held = new Set(pot.positions.filter((p) => p.kind === 'V2').map((p) => p.pool));
+  const rules: StandingRule[] = [];
+  for (const r of holdRules) if (held.has(r.pool) && !rules.some((x) => x.pool === r.pool)) rules.push(r);
+  return { id: 'HOLD', start: pot, entryCostUsd: 0, rules };
 }
 
 export const simulatePolicy: SimulatePolicy = (snap, req: PolicySimRequest): PolicySimResult => {
@@ -797,7 +800,7 @@ export const simulatePolicy: SimulatePolicy = (snap, req: PolicySimRequest): Pol
   const ctx = buildSimContext(snap, T, req.scenario);
   ctx.renewRules = req.renewRules !== false;
   const paths = makePaths7d(snap.history, { S0: ctx.S0, R0: ctx.R0, horizonSteps: T, paths: N, seedHex: req.seedHex, scenario: req.scenario });
-  const variants = [holdVariant(snap.pot), ...req.variants];
+  const variants = [holdVariant(snap.pot, req.holdRules ?? []), ...req.variants];
   const runs = variants.map((v) => runVariant(ctx, paths, v));
   const hold = runs[0]!;
   const rows = runs.map((r) => rowOf(r, ctx.nav0, hold));

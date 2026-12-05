@@ -23,7 +23,7 @@ import { volForecasts } from './analysis/vol-forecasts.ts';
 import { MAX_LEG_FRAC_NAV, WIDTHS_PCT, type MemoryReader, type PolicySimRow, type PolicySimVariant, type SessionSnapshot, type TargetLeg, type ToolErrorCode, type WidthPct } from './contract.ts';
 import type { ImplResult, ToolImpls } from './tools/types.ts';
 import { backtestRules } from '../earn/policy/backtest.ts';
-import { stressLossesOf } from '../earn/policy/engine-policy.ts';
+import { holdRulesOf, stressLossesOf } from '../earn/policy/engine-policy.ts';
 import { validationContextOf, type EarnPolicyEngine } from '../earn/policy/index.ts';
 import type { PoolKey, PortfolioMarket, PortfolioState } from '../earn/contract.ts';
 import { navUsd, positionAmounts, valueUsd } from '../earn/portfolio.ts';
@@ -135,7 +135,7 @@ export function createToolImpls(o: ImplsOptions): ToolImpls {
         if (!b.ok) return fail('NOT_REALIZABLE', `${v.id}: ${b.code}: ${b.reason}`.slice(0, 200));
         variants.push({ id: v.id, start: b.state, entryCostUsd: b.costUsd, rules: v.rule ? [v.rule] : [] });
       }
-      const sim = engine.simulate(simSnapOf(snap), { horizonDays: req.horizonDays, variants, paths: TOOL_SIM_PATHS, seedHex, ...(req.scenario ? { scenario: req.scenario } : {}) });
+      const sim = engine.simulate(simSnapOf(snap), { horizonDays: req.horizonDays, variants, paths: TOOL_SIM_PATHS, seedHex, holdRules: holdRulesOf(snap), ...(req.scenario ? { scenario: req.scenario } : {}) });
       const nav = navUsd(snap.pot, snap.market.base.S, snap.market.R);
       const rows = sim.rows.map((row) => {
         const d: Record<string, unknown> = { id: row.id, ...rowData(row) };

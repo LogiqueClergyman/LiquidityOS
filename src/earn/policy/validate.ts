@@ -29,7 +29,7 @@ import { DEFAULT_POLICY, type PolicyConfig } from '../../policy/config.ts';
 import { MIN_SWAP_USD } from '../../engine/costs.ts';
 import { ASSETS, type AssetAmounts, type MandateCheck, type PoolPosition, type PortfolioMarket, type PortfolioState } from '../contract.ts';
 import { mandateCheck, navUsd, positionAmounts } from '../portfolio.ts';
-import { type EnginePolicySnapshot, snapshotKey, stressLossesOf, targetMandateOk } from './engine-policy.ts';
+import { type EnginePolicySnapshot, holdRulesOf, snapshotKey, stressLossesOf, targetMandateOk } from './engine-policy.ts';
 import { isV2Pool, sameSpec, specOfPot } from './targets.ts';
 
 export const PROPOSAL_VARIANT_ID = 'TARGET';
@@ -314,13 +314,14 @@ export function evaluateProposal(snap: ValidationSnapshot, target: TargetSpec, r
   const simSnap = { pot: snap.pot, market: snap.market, history: snap.history, incentives: snap.incentives, t: snap.t };
   const variant = { id: PROPOSAL_VARIANT_ID, start: build.state, entryCostUsd: build.costUsd, rules: rule ? [rule] : [] };
   const nav = navUsd(snap.pot, S, R);
-  let sim = deps.simulate(simSnap, { horizonDays: 7, variants: [variant], paths: VALIDATION_PATHS, seedHex });
+  const holdRules = holdRulesOf(snap);
+  let sim = deps.simulate(simSnap, { horizonDays: 7, variants: [variant], paths: VALIDATION_PATHS, seedHex, holdRules });
   let row = sim.rows.find((r) => r.id === PROPOSAL_VARIANT_ID);
   if (!row) throw new Error('evaluateProposal: simulator returned no row for the proposal');
   let risk = deps.checkRisk(row, stressLossesOf(sim, PROPOSAL_VARIANT_ID), snap.risk, nav);
   let rerun = false;
   if (risk.codes.includes('MC_NOISE')) {
-    sim = deps.simulate(simSnap, { horizonDays: 7, variants: [variant], paths: VALIDATION_RERUN_PATHS, seedHex });
+    sim = deps.simulate(simSnap, { horizonDays: 7, variants: [variant], paths: VALIDATION_RERUN_PATHS, seedHex, holdRules });
     row = sim.rows.find((r) => r.id === PROPOSAL_VARIANT_ID);
     if (!row) throw new Error('evaluateProposal: simulator returned no row for the proposal (re-run)');
     risk = deps.checkRisk(row, stressLossesOf(sim, PROPOSAL_VARIANT_ID), snap.risk, nav);
