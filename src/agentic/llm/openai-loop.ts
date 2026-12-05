@@ -16,7 +16,8 @@
  *   fields are recorded, never echoed). Tool results → one {role:'tool'} message per call, in order.
  * - Usage: prompt_tokens − cached_tokens = uncached input; cached_tokens = cache reads; completion_tokens (incl.
  *   reasoning_tokens) = output. Cost from our price table / the configured per-MTok prices, never the provider's.
- * - Retries at most `maxRetries` (default 1) on 5xx / timeout / connection errors; never on 4xx (incl. 429).
+ * - Retries at most `maxRetries` (default 1) on 5xx / timeout / connection errors; never on other 4xx. HTTP 429 is
+ *   retried only when `rateLimitRetries` > 0 (opt-in, separate counter, back-off per rateLimitWaitMs).
  */
 import { computeCost, worstCaseCostUsd, type PriceOverride } from '../../agent/llm/pricing.ts';
 import { LlmProviderError, type LlmUsage } from '../../agent/llm/types.ts';
@@ -44,6 +45,25 @@ export interface OpenAiLoopOptions {
   price?: PriceOverride;
   /** Extra body fields fixed for the run (e.g. {provider:{order:[…], allow_fallbacks:false}}). */
   extraBody?: Record<string, unknown>;
+  /** Retries on HTTP 429 only (not billed), after Retry-After (capped) or 2 s × 2^n. Default 0 (429 → error).
+   *  For rate-limited free tiers (NVIDIA NIM trial, Groq); the request bytes are unchanged, so verify is unaffected. */
+  rateLimitRetries?: number;
+  /** Test hook for the 429 back-off wait. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/** Max wait for one 429 back-off. */
+export const RATE_LIMIT_MAX_WAIT_MS = 30_000;
+
+/** 429 back-off: Retry-After seconds (or HTTP date) when present, else 2 s × 2^(n−1); capped. */
+export function rateLimitWaitMs(retryAfter: string | null, n: number, now = Date.now()): number {
+  if (retryAfter) {
+    const s = Number(retryAfter);
+    if (Number.isFinite(s) && s >= 0) return Math.min(RATE_LIMIT_MAX_WAIT_MS, Math.ceil(s * 1000));
+    const t = Date.parse(retryAfter);
+    if (Number.isFinite(t)) return Math.min(RATE_LIMIT_MAX_WAIT_MS, Math.max(0, t - now));
+  }
+  return Math.min(RATE_LIMIT_MAX_WAIT_MS, 2000 * 2 ** Math.max(0, n - 1));
 }
 
 interface WireToolCall {
@@ -164,6 +184,7 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
       strict: this.opts.strictTools ?? true,
       extraBody: this.opts.extraBody ?? null,
       price: this.opts.price ?? null,
+      ...(this.opts.rateLimitRetries ? { rateLimitRetries: this.opts.rateLimitRetries } : {}),
     };
   }
 
@@ -184,7 +205,7 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
     return worstCaseCostUsd(this.model, Math.ceil(JSON.stringify(this.buildBody(req)).length / 3), req.maxTokens, this.opts.price);
   }
 
-  private async post(bodyText: string, timeoutMs: number, attempts: number): Promise<{ status: number; text: string; requestId: string | null }> {
+  private async post(bodyText: string, timeoutMs: number, attempts: number): Promise<{ status: number; text: string; requestId: string | null; retryAfter: string | null }> {
     const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json', ...(this.opts.headers ?? {}) };
     if (this.opts.apiKey) headers.authorization = `Bearer ${this.opts.apiKey}`;
     let res: Response;
@@ -203,7 +224,7 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
       });
     }
     const text = await res.text();
-    return { status: res.status, text, requestId: res.headers.get('x-request-id') };
+    return { status: res.status, text, requestId: res.headers.get('x-request-id'), retryAfter: res.headers.get('retry-after') };
   }
 
   async send(req: LoopRequest): Promise<LoopResponse> {
@@ -211,12 +232,21 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
     const bodyText = JSON.stringify(body);
     const timeout = req.timeoutMs ?? this.opts.timeoutMs ?? 60_000;
     const maxRetries = this.opts.maxRetries ?? 1;
+    const maxRateLimit = Math.max(0, Math.floor(this.opts.rateLimitRetries ?? 0));
+    const sleep = this.opts.sleep ?? ((ms: number) => new Promise<void>((res) => setTimeout(res, ms)));
     const started = Date.now();
     let attempts = 0;
+    let rateLimited = 0;
     for (;;) {
       attempts += 1;
       try {
         const r = await this.post(bodyText, timeout, attempts);
+        if (r.status === 429 && rateLimited < maxRateLimit) {
+          rateLimited += 1;
+          attempts -= 1; // a 429 is not an attempt against maxRetries (not billed, never processed)
+          await sleep(rateLimitWaitMs(r.retryAfter, rateLimited));
+          continue;
+        }
         if (r.status < 200 || r.status >= 300) {
           throw new LlmProviderError(`openai-compatible HTTP ${r.status}: ${r.text.slice(0, 300)}`, { kind: 'http', status: r.status, retryable: r.status >= 500, attempts });
         }

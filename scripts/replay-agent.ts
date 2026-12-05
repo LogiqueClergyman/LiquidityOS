@@ -674,7 +674,10 @@ function planLlm(flags: Flags, c: Ctx, what: string, sessions: number, basis: st
             : /sonnet/.test(model)
               ? { thinking: 'between_tools' as const }
               : {}
-          : { reasoningEffort: 'low' as const, ...(flags.has('no-parallel-param') ? { parallelToolCallsParam: false } : {}) }),
+          : // reasoning effort: OPENAI_COMPAT_REASONING_EFFORT, else the factory default 'low'
+            flags.has('no-parallel-param')
+            ? { parallelToolCallsParam: false }
+            : {}),
       });
   return { env: e, model, provider, fz, budget };
 }

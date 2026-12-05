@@ -25,6 +25,70 @@ export interface CreateLoopProviderOptions {
   parallelToolCallsParam?: boolean;
   extraBody?: Record<string, unknown>;
   headers?: Record<string, string>;
+  /** OpenAI-compatible wire knobs; default parseOpenAiCompatKnobs(process.env). */
+  envKnobs?: OpenAiCompatEnvKnobs;
+}
+
+/** Wire knobs for OpenAI-compatible servers that reject optional parameters (vLLM/NIM, Groq, Ollama, …). Read from
+ *  process env (not secrets, not in the validated Env schema), like LLM_PRICE_*:
+ *    OPENAI_COMPAT_REASONING_EFFORT   none|minimal|low|medium|high|off   (off → not sent; non-reasoning models)
+ *    OPENAI_COMPAT_PARALLEL_TOOL_CALLS_PARAM  0|false|omit             (→ `parallel_tool_calls` not sent)
+ *    OPENAI_COMPAT_STRICT_TOOLS       0|false                           (→ tools sent with strict:false)
+ *    OPENAI_COMPAT_TOKEN_PARAM        max_tokens|max_completion_tokens
+ *    OPENAI_COMPAT_RATE_LIMIT_RETRIES 0..5                              (429 back-off retries; default 0)
+ *  Explicit caller options win over these; these win over the code defaults. Invalid values throw (config error). */
+export interface OpenAiCompatEnvKnobs {
+  reasoningEffort?: ReasoningEffort | null;
+  parallelToolCallsParam?: boolean;
+  strictTools?: boolean;
+  tokenParam?: 'max_tokens' | 'max_completion_tokens';
+  rateLimitRetries?: number;
+}
+
+const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high'] as const;
+
+export function parseOpenAiCompatKnobs(src: Record<string, string | undefined>): OpenAiCompatEnvKnobs {
+  const out: OpenAiCompatEnvKnobs = {};
+  const val = (k: string): string | undefined => {
+    const v = src[k]?.trim();
+    return v === undefined || v === '' ? undefined : v;
+  };
+  const bad = (k: string, v: string, want: string): never => {
+    throw new LlmProviderError(`${k}=${v} is invalid (expected ${want})`, { kind: 'config' });
+  };
+  const re = val('OPENAI_COMPAT_REASONING_EFFORT');
+  if (re !== undefined) {
+    const v = re.toLowerCase();
+    if (v === 'off') out.reasoningEffort = null;
+    else if ((EFFORTS as readonly string[]).includes(v)) out.reasoningEffort = v as ReasoningEffort;
+    else bad('OPENAI_COMPAT_REASONING_EFFORT', re, `${EFFORTS.join('|')}|off`);
+  }
+  const pp = val('OPENAI_COMPAT_PARALLEL_TOOL_CALLS_PARAM');
+  if (pp !== undefined) {
+    const v = pp.toLowerCase();
+    if (['0', 'false', 'omit', 'off', 'no'].includes(v)) out.parallelToolCallsParam = false;
+    else if (['1', 'true', 'send', 'on', 'yes'].includes(v)) out.parallelToolCallsParam = true;
+    else bad('OPENAI_COMPAT_PARALLEL_TOOL_CALLS_PARAM', pp, '0|1');
+  }
+  const st = val('OPENAI_COMPAT_STRICT_TOOLS');
+  if (st !== undefined) {
+    const v = st.toLowerCase();
+    if (['0', 'false', 'off', 'no'].includes(v)) out.strictTools = false;
+    else if (['1', 'true', 'on', 'yes'].includes(v)) out.strictTools = true;
+    else bad('OPENAI_COMPAT_STRICT_TOOLS', st, '0|1');
+  }
+  const tp = val('OPENAI_COMPAT_TOKEN_PARAM');
+  if (tp !== undefined) {
+    if (tp === 'max_tokens' || tp === 'max_completion_tokens') out.tokenParam = tp;
+    else bad('OPENAI_COMPAT_TOKEN_PARAM', tp, 'max_tokens|max_completion_tokens');
+  }
+  const rl = val('OPENAI_COMPAT_RATE_LIMIT_RETRIES');
+  if (rl !== undefined) {
+    const n = Number(rl);
+    if (!Number.isInteger(n) || n < 0 || n > 5) bad('OPENAI_COMPAT_RATE_LIMIT_RETRIES', rl, 'an integer 0..5');
+    out.rateLimitRetries = n;
+  }
+  return out;
 }
 
 export function createLoopProvider(env: ProviderEnv, opts: CreateLoopProviderOptions = {}): ToolLoopProvider {
@@ -46,7 +110,9 @@ export function createLoopProvider(env: ProviderEnv, opts: CreateLoopProviderOpt
     case 'openai-compatible': {
       const model = opts.model ?? env.LLM_MODEL;
       if (!env.OPENAI_COMPAT_BASE_URL || !model) throw new LlmProviderError('LLM_PROVIDER=openai-compatible needs OPENAI_COMPAT_BASE_URL and LLM_MODEL', { kind: 'config' });
-      const effort = opts.reasoningEffort === undefined ? 'low' : opts.reasoningEffort;
+      const knobs = opts.envKnobs ?? parseOpenAiCompatKnobs(process.env);
+      const effort = opts.reasoningEffort !== undefined ? opts.reasoningEffort : knobs.reasoningEffort !== undefined ? knobs.reasoningEffort : 'low';
+      const parallel = opts.parallelToolCallsParam ?? knobs.parallelToolCallsParam;
       return new OpenAiLoopProvider({
         baseURL: env.OPENAI_COMPAT_BASE_URL,
         model,
@@ -54,7 +120,10 @@ export function createLoopProvider(env: ProviderEnv, opts: CreateLoopProviderOpt
         ...(opts.timeoutMs !== undefined ? { timeoutMs: opts.timeoutMs } : {}),
         ...(opts.fetch ? { fetch: opts.fetch } : {}),
         ...(effort !== null ? { reasoningEffort: effort } : {}),
-        ...(opts.parallelToolCallsParam !== undefined ? { parallelToolCallsParam: opts.parallelToolCallsParam } : {}),
+        ...(parallel !== undefined ? { parallelToolCallsParam: parallel } : {}),
+        ...(knobs.strictTools !== undefined ? { strictTools: knobs.strictTools } : {}),
+        ...(knobs.tokenParam ? { tokenParam: knobs.tokenParam } : {}),
+        ...(knobs.rateLimitRetries ? { rateLimitRetries: knobs.rateLimitRetries } : {}),
         ...(opts.extraBody ? { extraBody: opts.extraBody } : {}),
         ...(opts.headers ? { headers: opts.headers } : {}),
         ...(price ? { price } : {}),

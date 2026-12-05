@@ -10,8 +10,8 @@ import { LlmProviderError } from '../../src/agent/llm/types.ts';
 import type { LoopRequest } from '../../src/agentic/contract.ts';
 import { AnthropicLoopProvider, anthropicLoopProfile, buildAnthropicLoopBody, mapAnthropicStop } from '../../src/agentic/llm/anthropic-loop.ts';
 import { replayScript, ScriptedProvider } from '../../src/agentic/llm/scripted.ts';
-import { mapOpenAiStop, OpenAiLoopProvider, usageFromOpenAi } from '../../src/agentic/llm/openai-loop.ts';
-import { createLoopProvider } from '../../src/agentic/llm/factory.ts';
+import { mapOpenAiStop, OpenAiLoopProvider, rateLimitWaitMs, usageFromOpenAi } from '../../src/agentic/llm/openai-loop.ts';
+import { createLoopProvider, parseOpenAiCompatKnobs } from '../../src/agentic/llm/factory.ts';
 import { runSession } from '../../src/agentic/session/loop.ts';
 import { SYSTEM_PROMPT } from '../../src/agentic/session/prompt.ts';
 import { sha256Hex } from '../../src/lib/hash.ts';
@@ -293,7 +293,7 @@ describe('createLoopProvider (env → provider, no secrets echoed)', () => {
   it('builds Anthropic / OpenAI-compatible providers and refuses stub or missing settings', () => {
     const a = createLoopProvider({ ...base, LLM_PROVIDER: 'anthropic', ANTHROPIC_API_KEY: 'sk-ant-secret' });
     expect([a.name, a.model]).toEqual(['anthropic', 'claude-sonnet-5-5']);
-    const o = createLoopProvider({ ...base, LLM_PROVIDER: 'openai-compatible', OPENAI_COMPAT_BASE_URL: 'http://x', LLM_MODEL: 'openai/gpt-6-luna' }, { priceOverride: { inputPerMTok: 0.1, outputPerMTok: 0.5 } });
+    const o = createLoopProvider({ ...base, LLM_PROVIDER: 'openai-compatible', OPENAI_COMPAT_BASE_URL: 'http://x', LLM_MODEL: 'openai/gpt-6-luna' }, { priceOverride: { inputPerMTok: 0.1, outputPerMTok: 0.5 }, envKnobs: {} });
     expect([o.name, o.model]).toEqual(['openai-compatible', 'openai/gpt-6-luna']);
     expect((o as OpenAiLoopProvider).settings()).toMatchObject({ reasoning_effort: 'low', parallel_tool_calls: false });
     expect(() => createLoopProvider({ ...base, LLM_PROVIDER: 'stub' })).toThrow(LlmProviderError);
@@ -303,5 +303,53 @@ describe('createLoopProvider (env → provider, no secrets echoed)', () => {
       expect(String(e)).not.toContain('sk-');
     }
     expect(() => createLoopProvider({ ...base, LLM_PROVIDER: 'openai-compatible' })).toThrow(/OPENAI_COMPAT_BASE_URL/);
+  });
+
+  it('OPENAI_COMPAT_* wire knobs: parsed strictly; caller options win over env, env over the code defaults', () => {
+    expect(parseOpenAiCompatKnobs({})).toEqual({});
+    expect(
+      parseOpenAiCompatKnobs({
+        OPENAI_COMPAT_REASONING_EFFORT: 'off',
+        OPENAI_COMPAT_PARALLEL_TOOL_CALLS_PARAM: 'omit',
+        OPENAI_COMPAT_STRICT_TOOLS: 'false',
+        OPENAI_COMPAT_TOKEN_PARAM: 'max_completion_tokens',
+        OPENAI_COMPAT_RATE_LIMIT_RETRIES: '3',
+      }),
+    ).toEqual({ reasoningEffort: null, parallelToolCallsParam: false, strictTools: false, tokenParam: 'max_completion_tokens', rateLimitRetries: 3 });
+    expect(parseOpenAiCompatKnobs({ OPENAI_COMPAT_REASONING_EFFORT: 'Medium', OPENAI_COMPAT_STRICT_TOOLS: '' })).toEqual({ reasoningEffort: 'medium' });
+    expect(() => parseOpenAiCompatKnobs({ OPENAI_COMPAT_REASONING_EFFORT: 'max' })).toThrow(/OPENAI_COMPAT_REASONING_EFFORT/);
+    expect(() => parseOpenAiCompatKnobs({ OPENAI_COMPAT_RATE_LIMIT_RETRIES: '9' })).toThrow(/0\.\.5/);
+    expect(() => parseOpenAiCompatKnobs({ OPENAI_COMPAT_TOKEN_PARAM: 'tokens' })).toThrow(LlmProviderError);
+
+    const env = { ...base, LLM_PROVIDER: 'openai-compatible' as const, OPENAI_COMPAT_BASE_URL: 'http://x', LLM_MODEL: 'm' };
+    const knobs = { reasoningEffort: null, parallelToolCallsParam: false, strictTools: false, tokenParam: 'max_completion_tokens' as const, rateLimitRetries: 2 };
+    const o = createLoopProvider(env, { envKnobs: knobs }) as OpenAiLoopProvider;
+    expect(o.settings()).toMatchObject({ reasoning_effort: 'not sent', parallel_tool_calls: 'not sent', strict: false, tokenParam: 'max_completion_tokens', rateLimitRetries: 2 });
+    const body = o.buildBody({ system: 's', tools: [{ name: 'a', description: 'd', inputSchema: { type: 'object' }, strict: true }], messages: [], maxTokens: 10, staticCacheTtl: '5m' });
+    expect(Object.keys(body)).toEqual(['model', 'max_completion_tokens', 'tool_choice', 'tools', 'messages']);
+    const explicit = createLoopProvider(env, { envKnobs: knobs, reasoningEffort: 'high', parallelToolCallsParam: true }) as OpenAiLoopProvider;
+    expect(explicit.settings()).toMatchObject({ reasoning_effort: 'high', parallel_tool_calls: false });
+  });
+
+  it('opt-in 429 back-off: retried after Retry-After / exponential wait, not counted as a billed attempt', async () => {
+    expect(rateLimitWaitMs('3', 1)).toBe(3000);
+    expect(rateLimitWaitMs('120', 1)).toBe(30_000);
+    expect(rateLimitWaitMs(null, 1)).toBe(2000);
+    expect(rateLimitWaitMs(null, 3)).toBe(8000);
+    expect(rateLimitWaitMs('Thu, 01 Jan 1970 00:00:05 GMT', 1, 1000)).toBe(4000);
+    const req: LoopRequest = { system: 's', tools: [], messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }], maxTokens: 10, staticCacheTtl: '5m' };
+    const waits: number[] = [];
+    const cap: Captured[] = [];
+    const rl = (): Response => new Response(JSON.stringify({ error: { message: 'rate' } }), { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '1' } });
+    const ok = (): Response => new Response(JSON.stringify(oaiResponse({ content: 'hello' }, 'stop')), { status: 200, headers: { 'content-type': 'application/json' } });
+    const p = new OpenAiLoopProvider({ baseURL: 'http://x', model: 'm', rateLimitRetries: 2, sleep: async (ms) => void waits.push(ms), fetch: mockFetch([rl, rl, ok], cap) });
+    expect((await p.send(req)).stopReason).toBe('end_turn');
+    expect(cap).toHaveLength(3);
+    expect(waits).toEqual([1000, 1000]);
+    expect(new Set(cap.map((c) => c.body)).size).toBe(1); // identical request bytes on every attempt
+    const cap2: Captured[] = [];
+    const p2 = new OpenAiLoopProvider({ baseURL: 'http://x', model: 'm', rateLimitRetries: 1, sleep: async () => {}, fetch: mockFetch([rl, rl, ok], cap2) });
+    await expect(p2.send(req)).rejects.toMatchObject({ kind: 'http', status: 429 });
+    expect(cap2).toHaveLength(2);
   });
 });
