@@ -19,7 +19,18 @@ describe('frozen earning parameters (config/frozen-earn-params.json)', () => {
     expect(f.costs).toEqual(DEFAULT_EARN_COSTS);
     expect(f.mandate).toEqual(DEFAULT_MANDATE);
     expect({ ...DEFAULT_CALL_POLICY, ...f.callPolicy }).toEqual(DEFAULT_CALL_POLICY);
+    expect(f.callPolicy.driftTolerance).toBe(0.05);
     expect(f.tuneWindow).toMatchObject({ name: 'TUNE' });
+  });
+
+  it('the call policy keeps the mandate-drift tolerance; out-of-range values are rejected', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lqos-earn-'));
+    const raw = JSON.parse(readFileSync(EXAMPLE, 'utf8'));
+    const f = join(dir, 'tol.json');
+    writeFileSync(f, JSON.stringify({ ...raw, callPolicy: { ...raw.callPolicy, driftTolerance: 0.08 } }));
+    expect(loadFrozenEarnParams(f).callPolicy.driftTolerance).toBe(0.08);
+    writeFileSync(f, JSON.stringify({ ...raw, callPolicy: { ...raw.callPolicy, driftTolerance: -1 } }));
+    expect(() => loadFrozenEarnParams(f)).toThrow(/callPolicy\.driftTolerance/);
   });
 
   it('fails clearly when missing or invalid; the top-level mandate overrides params.mandate', () => {

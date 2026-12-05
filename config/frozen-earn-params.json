@@ -1,0 +1,135 @@
+{
+  "version": 1,
+  "label": "REPLAY",
+  "engineVersion": "earn-1.0.0",
+  "frozenAt": "2026-12-05T13:38:45.907Z",
+  "tuneRunId": "earn-tune-main-c23",
+  "note": "Chosen on TUNE only (engine only, stub decision step, data floor 2026-09-05): the TUNE-best grid combo by the base objective. VALIDATE ran the top 3 as a check and was not used for the choice; the HOLDOUT was not looked at before freezing. HOLDOUT and live runs use these values unchanged (paths 2000).",
+  "tuneWindow": {
+    "name": "TUNE",
+    "start": 1789171200,
+    "end": 1793750400,
+    "startIso": "2026-09-12T00:00:00Z",
+    "endIso": "2026-11-04T00:00:00Z",
+    "days": 53
+  },
+  "dataFloor": {
+    "tune": "2026-09-05T00:00:00Z",
+    "holdout": "2026-06-06T00:00:00Z"
+  },
+  "params": {
+    "base": {
+      "horizonSteps": 288,
+      "paths": 2000,
+      "blockLen": 12,
+      "widths": [
+        0.02,
+        0.05,
+        0.1,
+        0.2
+      ],
+      "deployFractions": [
+        0.5,
+        1
+      ],
+      "rangeOrderWidthPct": 0.05,
+      "lambda": 0.5,
+      "bufferUsdFloor": 2,
+      "bufferNoiseMult": 3,
+      "reserveFloorUsd": 0,
+      "ewmaHalfLifeSteps": 288
+    },
+    "p2Widths": [
+      0.01,
+      0.02,
+      0.05
+    ],
+    "shDeployFractions": [
+      0.25,
+      0.5
+    ],
+    "includeV156": true,
+    "incentiveHaircut": 0.5,
+    "stakeIdleHbar": true,
+    "mandate": {
+      "usdTarget": 0.5,
+      "usdBand": 0.1,
+      "sauceCap": 0.25
+    }
+  },
+  "costs": {
+    "base": {
+      "hbar": {
+        "v2Mint": 1.36,
+        "v2MintFee": 1.07,
+        "v2Exit": 1.74,
+        "approve": 1.07,
+        "v1Add": 0.46,
+        "v1Remove": 4.29,
+        "swap": 0.4
+      },
+      "swapFeeRate": 0.0015,
+      "impactBpsPer1kUsd": 2
+    },
+    "p2SwapFeeRate": 0.003,
+    "hbar": {
+      "associate": 1.07,
+      "farmDeposit": 0.5,
+      "farmWithdraw": 0.5,
+      "stakeSetup": 0.01
+    }
+  },
+  "mandate": {
+    "usdTarget": 0.5,
+    "usdBand": 0.1,
+    "sauceCap": 0.25
+  },
+  "callPolicy": {
+    "onSwitch": true,
+    "onNearTie": true,
+    "onOutOfRange": true,
+    "onAnomaly": true,
+    "onMandateDrift": true,
+    "onEpochChange": true,
+    "heartbeatSec": 21600,
+    "heartbeatSlackSec": 60,
+    "driftTolerance": 0.05
+  },
+  "feeCalibration": 1,
+  "rail": {
+    "stakeNodeId": 0,
+    "sauceSwapVenue": "v2"
+  },
+  "chosen": {
+    "index": 23,
+    "lambda": 0.5,
+    "bufferUsdFloor": 2,
+    "incentiveHaircut": 0.5,
+    "p2Widths": [
+      0.01,
+      0.02,
+      0.05
+    ],
+    "shDeployFractions": [
+      0.25,
+      0.5
+    ],
+    "objectiveUsdPerDay": -5.574633991370756,
+    "objective": "mean(daily excess vs hold) − 0.5 · max(0, −CVaR5(daily excess)), USD/day; daily excess = Δ(NAV − hold) per UTC day (identical to the base tuner)",
+    "tune": {
+      "excessVsHoldUsd": 6.274898516878466,
+      "excessVsFarmerUsd": -79.59387943217052,
+      "deployValueShare": 0.1545200466871622,
+      "switches": 13,
+      "meanDailyUsd": 0.11839431163921633,
+      "cvar5DailyUsd": -11.386056606019944
+    },
+    "validateCheck": {
+      "runId": "earn-validate-main-c23",
+      "objectiveUsdPerDay": 0.0033358432727900143,
+      "excessVsHoldUsd": 0.9030015541427474,
+      "excessVsFarmerUsd": -115.83206257575557,
+      "switches": 1
+    }
+  }
+}

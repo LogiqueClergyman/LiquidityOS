@@ -24,7 +24,7 @@
  */
 import { accrueLedger, cloneLedger, DEFAULT_BOOK_NAV_USD, DEFAULT_BOOK_WIDTH_PCT, initLedger, markLedger, parseLedgerState, withV1PoolLraw, type LedgerState } from '../book/ledger.ts';
 import { ASSETS, DEFAULT_MANDATE, POOL_FAMILY, type AssetAmounts, type Mandate, type MandateCheck, type PoolKey, type PoolPosition, type PortfolioDataSource, type PortfolioMarket, type PortfolioState, type RealizedPortfolioMarket, type V1PoolKey, type V2PoolKey } from './contract.ts';
-import { clonePortfolio, mandateCheck, navUsd, portfolioFromBook, positionAmounts, priceOf, valueUsd } from './portfolio.ts';
+import { addAssets, clonePortfolio, mandateCheck, navUsd, portfolioFromBook, positionAmounts, priceOf, valueUsd } from './portfolio.ts';
 import { accrueRealized, addEarned, emptyEarned, v2ActiveAt, type AccrueOptions, type Earned, type RealizedPortfolioMarketExt, type V2SwapState } from './valuation.ts';
 
 export const PORTFOLIO_LEDGER_VERSION = 1 as const;
@@ -58,6 +58,11 @@ export interface PortfolioLedgerState {
   v1?: Partial<Record<V1PoolKey, V1PoolMemory>>;
   /** State after the last swap seen per V2 pool (LARI state in force at the next interval's start). */
   v2State?: Partial<Record<V2PoolKey, V2SwapState>>;
+  /**
+   * Lifetime fees / incentives tokens per pool (the per-pool split of `earned`; reporting only — attribution by pool).
+   * Absent in ledgers written before it existed (then the split is unknown, `earned` is still complete).
+   */
+  earnedByPool?: Partial<Record<PoolKey, { fees: AssetAmounts; incentives: AssetAmounts }>>;
 }
 
 export interface InitPortfolioLedgerOptions {
@@ -120,6 +125,23 @@ export function initPortfolioLedger(S0: number, R0: number, ts: number, opts: In
   return out;
 }
 
+/**
+ * Seed the ledger's V2 pool states (the LARI state in force at `t`: tick + active liquidity after the last swap before
+ * t, per V2 pool) from realized data that ends at t (e.g. [t − 1 day, t)) — known at t, no lookahead. A pool that
+ * already has a state is left alone. Without it the ledger accrues no LARI for a pool until that pool's first swap
+ * after the start (pool 2 trades sparsely). The agent loop and the replay baselines seed identically.
+ */
+export function seedV2StateFromRealized(ledger: PortfolioLedgerState, rm: Pick<RealizedPortfolioMarket, 'swaps'>, t: number): PortfolioLedgerState {
+  const v2State: NonNullable<PortfolioLedgerState['v2State']> = { ...(ledger.v2State ?? {}) };
+  for (const k of ['v2:9', 'v2:2'] as const) {
+    const sw = (rm.swaps[k] ?? []).filter((x) => x.ts < t);
+    let last = sw[0];
+    for (const x of sw) if (last === undefined || x.ts >= last.ts) last = x;
+    if (last && v2State[k] === undefined) v2State[k] = { tick: last.tick, liquidity: last.liquidity, ts: last.ts };
+  }
+  return { ...ledger, v2State };
+}
+
 function cloneEarned(e: Earned): Earned {
   return { fees: { ...e.fees }, incentives: { ...e.incentives }, stakingHbar: e.stakingHbar };
 }
@@ -146,6 +168,10 @@ export function clonePortfolioLedger(l: PortfolioLedgerState): PortfolioLedgerSt
   if (l.v2State) {
     out.v2State = {};
     for (const [k, v] of Object.entries(l.v2State) as Array<[V2PoolKey, V2SwapState | undefined]>) if (v) out.v2State[k] = { ...v };
+  }
+  if (l.earnedByPool) {
+    out.earnedByPool = {};
+    for (const [k, v] of Object.entries(l.earnedByPool) as Array<[PoolKey, { fees: AssetAmounts; incentives: AssetAmounts } | undefined]>) if (v) out.earnedByPool[k] = { fees: { ...v.fees }, incentives: { ...v.incentives } };
   }
   return out;
 }
@@ -215,6 +241,13 @@ export function accruePortfolioLedgerDetailed(ledger: PortfolioLedgerState, rm: 
   out.base = accrueLedger(ledger.base, rm.t1, baseData);
   out.book = acc.pot;
   out.earned = addEarned(ledger.earned, acc.earned);
+  const byPool: NonNullable<PortfolioLedgerState['earnedByPool']> = { ...(out.earnedByPool ?? {}) };
+  for (const [k, v] of Object.entries(acc.byPool) as Array<[PoolKey, { fees: AssetAmounts; incentives: AssetAmounts } | undefined]>) {
+    if (!v) continue;
+    const cur = byPool[k] ?? { fees: { USDC: 0, HBAR: 0, SAUCE: 0 }, incentives: { USDC: 0, HBAR: 0, SAUCE: 0 } };
+    byPool[k] = { fees: addAssets(cur.fees, v.fees), incentives: addAssets(cur.incentives, v.incentives) };
+  }
+  out.earnedByPool = byPool;
   out.lastTs = rm.t1;
   out.v2State = { ...(out.v2State ?? {}), ...acc.lastV2State };
   // Remember the interval's V1 pool data for the next intervals.
@@ -358,6 +391,12 @@ export function parsePortfolioLedgerState(raw: unknown): PortfolioLedgerState {
       if (!isObj(v) || !fin(v.tick) || typeof v.liquidity !== 'string' || !Number.isFinite(Number(v.liquidity)) || (v.ts !== undefined && !fin(v.ts))) {
         throw new Error(`parsePortfolioLedgerState: invalid v2State ${k}`);
       }
+    }
+  }
+  if (o.earnedByPool !== undefined) {
+    if (!isObj(o.earnedByPool)) throw new Error('parsePortfolioLedgerState: invalid earnedByPool');
+    for (const [k, v] of Object.entries(o.earnedByPool)) {
+      if (!(k in POOL_FAMILY) || !isObj(v) || !okAssets(v.fees) || !okAssets(v.incentives)) throw new Error(`parsePortfolioLedgerState: invalid earnedByPool ${k}`);
     }
   }
   return clonePortfolioLedger({ ...(o as unknown as PortfolioLedgerState), base });

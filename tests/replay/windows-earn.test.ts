@@ -3,7 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { migrate, type DB } from '../../src/store/db.ts';
 import {
   BASE_CALENDAR_START,
+  DEV_MIN_DATA_TS,
   EARN_WINDOWS,
+  HOLDOUT_MIN_DATA_TS,
+  minDataTsFor,
   HOLDOUT,
   HoldoutError,
   TEST,
@@ -102,6 +105,24 @@ describe('base replay windows on a backfilled cache', () => {
     expect([w.test.start, w.test.end]).toEqual([VALIDATE.start, VALIDATE.end]);
     expect(windowByName(w, 'validate')).toBe(w.test);
     for (const x of [w.warmup, w.tune, w.test]) expect(() => assertNotHoldout(x.start, x.end)).not.toThrow();
+  });
+
+  it('TEST / VALIDATE is fixed at 2026-12-04 21:00 UTC when the cache grows past it (base results reproducible)', () => {
+    const grown = cacheDb(utc('2026-06-06T00:00:00Z') - 300, utc('2026-12-09T13:40:00Z'));
+    const w = replayWindows(grown);
+    expect(w.dataEnd).toBeGreaterThan(VALIDATE.end);
+    expect([w.test.start, w.test.end]).toEqual([VALIDATE.start, VALIDATE.end]);
+    // windowsFromBounds itself still ends at the last complete hour unless capped
+    expect(windowsFromBounds(utc('2026-09-05T00:00:00Z'), utc('2026-12-09T13:40:00Z')).test.end).toBe(utc('2026-12-09T13:00:00Z'));
+    expect(windowsFromBounds(utc('2026-09-05T00:00:00Z'), utc('2026-12-09T13:40:00Z'), { testEnd: VALIDATE.end }).test.end).toBe(VALIDATE.end);
+  });
+
+  it('data floors: development windows 2026-09-05, HOLDOUT 2026-06-06', () => {
+    expect(DEV_MIN_DATA_TS).toBe(utc('2026-09-05T00:00:00Z'));
+    expect(HOLDOUT_MIN_DATA_TS).toBe(utc('2026-06-06T00:00:00Z'));
+    expect(minDataTsFor(TUNE)).toBe(DEV_MIN_DATA_TS);
+    expect(minDataTsFor(VALIDATE)).toBe(DEV_MIN_DATA_TS);
+    expect(minDataTsFor(HOLDOUT)).toBe(HOLDOUT_MIN_DATA_TS);
   });
 
   it('caches not overlapping the HOLDOUT are unchanged', () => {

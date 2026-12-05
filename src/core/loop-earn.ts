@@ -56,6 +56,11 @@ export interface EarningOptions {
   source: PortfolioDataSource;
   /** Owner mandate (default params.mandate). Overrides params.mandate when given. */
   mandate?: Mandate;
+  /**
+   * At the first cycle, seed the pot's V2 pool states (LARI in force at t) from the realized data of [t − this, t),
+   * exactly as the replay baselines do (seedV2State), so LARI accrual starts identically. Default 86400; 0 = off.
+   */
+  seedV2StateSec?: number;
 }
 
 export interface ResolvedEarning {
@@ -64,11 +69,14 @@ export interface ResolvedEarning {
   costs: EarnCostModel;
   source: PortfolioDataSource;
   mandate: Mandate;
+  seedV2StateSec: number;
 }
+
+export const DEFAULT_SEED_V2_STATE_SEC = 86_400;
 
 export function resolveEarning(e: EarningOptions): ResolvedEarning {
   const mandate: Mandate = { ...(e.mandate ?? e.params.mandate) };
-  return { params: { ...e.params, mandate }, costs: e.costs ?? DEFAULT_EARN_COSTS, source: e.source, mandate };
+  return { params: { ...e.params, mandate }, costs: e.costs ?? DEFAULT_EARN_COSTS, source: e.source, mandate, seedV2StateSec: e.seedV2StateSec ?? DEFAULT_SEED_V2_STATE_SEC };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -220,15 +228,20 @@ export interface EarnContextInput {
   inRange: boolean | null;
   recent: readonly RecentDecision[];
   anonymize: boolean;
+  /** The pot is drifted with the call policy's hysteresis (default: the engine's hard check, currentMandate.ok). */
+  mandateDrift?: boolean;
 }
 
-/** Engine-side flags of an earning evaluation (confidence, path method, range, mandate) + anomalies. */
-export function earnEngineFlags(evaluation: EarnEvaluation, inRange: boolean | null, anomalies: readonly string[] = []): string[] {
+/**
+ * Engine-side flags of an earning evaluation (confidence, path method, range, mandate) + anomalies. MANDATE_DRIFT
+ * follows `mandateDrift` when given (the loop passes the call policy's hysteresis flag), else the hard check.
+ */
+export function earnEngineFlags(evaluation: EarnEvaluation, inRange: boolean | null, anomalies: readonly string[] = [], mandateDrift?: boolean): string[] {
   const out: string[] = [];
   if (evaluation.confidence === 'low') out.push('LOW_CONFIDENCE');
   if (evaluation.pathMethod === 'gbm') out.push('GBM_PATHS_SHORT_HISTORY');
   if (inRange === false) out.push('OUT_OF_RANGE');
-  if (evaluation.currentMandate && !evaluation.currentMandate.ok) out.push('MANDATE_DRIFT');
+  if (mandateDrift ?? (evaluation.currentMandate && !evaluation.currentMandate.ok)) out.push('MANDATE_DRIFT');
   for (const a of anomalies) if (!out.includes(a)) out.push(a);
   return out;
 }
@@ -262,7 +275,7 @@ export function buildEarnDecisionContext(i: EarnContextInput): EarnDecisionConte
     incentives,
     policyFlags: policyFlagsRecord(i.pre),
     policyLimits: policyLimits(i.policy),
-    engineFlags: earnEngineFlags(i.evaluation, i.inRange, i.anomalies),
+    engineFlags: earnEngineFlags(i.evaluation, i.inRange, i.anomalies, i.mandateDrift),
     recentDecisions: [...i.recent],
     anonymize: i.anonymize,
   };

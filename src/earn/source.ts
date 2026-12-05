@@ -54,7 +54,7 @@ import type { DB } from '../store/db.ts';
 import type { Candle } from '../types.ts';
 import type { Asset, IncentiveStream, PoolKey, PortfolioDataSource, PortfolioMarket, RealizedPortfolioMarket, V1PoolKey, V1PoolMarket, V2PoolKey, V2PoolMarket } from './contract.ts';
 import { V2LiquidityIndex, loadPoolStateColumns, loadV2SwapColumns, type V2LiquidityOptions, type V2ProfileSource } from './liquidity.ts';
-import { HistoricalStakingApr, LiveStakingApr, loadStakingHistory, type LiveStakingOptions, type StakingApr } from './staking.ts';
+import { HistoricalStakingApr, LiveStakingApr, loadStakingHistory, type LiveStakingOptions, type StakingApr, type StakingHistory } from './staking.ts';
 
 const P9: V2PoolKey = 'v2:9';
 const P2: V2PoolKey = 'v2:2';
@@ -216,11 +216,13 @@ export function assetOfToken(token: string): Asset | undefined {
  * neither (a segment's end is a future change). When no stored row covers t, the latest rows that ended at or
  * before t within carrySec are carried forward with quality 'assumed' (the store lags a new epoch / farm sync).
  */
-export function incentiveStreamsAt(db: DB, pool: PoolKey, t: number, program: IncentiveProgram, carrySec: number, notes?: string[]): IncentiveStream[] {
+export function incentiveStreamsAt(db: DB, pool: PoolKey, t: number, program: IncentiveProgram, carrySec: number, notes?: string[], minDataTs?: number): IncentiveStream[] {
   let rows = incentiveRateAt(db, pool, t, program);
   let assumedFrom: number | undefined;
   if (rows.length === 0 && carrySec > 0) {
-    const r = db.prepare('SELECT MAX(end_ts) AS m FROM incentives WHERE pool = ? AND program = ? AND end_ts <= ? AND end_ts > ?').get(pool, program, t, t - carrySec) as { m: number | null };
+    // a row that ended at or before the data floor lies entirely before it: never carried forward
+    const lo = Math.max(t - carrySec, minDataTs ?? Number.NEGATIVE_INFINITY);
+    const r = db.prepare('SELECT MAX(end_ts) AS m FROM incentives WHERE pool = ? AND program = ? AND end_ts <= ? AND end_ts > ?').get(pool, program, t, lo) as { m: number | null };
     if (r.m !== null) {
       rows = incentiveRateAt(db, pool, r.m - 1, program);
       assumedFrom = r.m;
@@ -251,11 +253,14 @@ export function incentiveStreamsAt(db: DB, pool: PoolKey, t: number, program: In
   return out;
 }
 
-/** Pool LARI per epoch (SAUCE and HBAR per day) for the last `n` epochs that started at or before t, oldest → newest. */
-export function lariHistoryAt(db: DB, pool: PoolKey, t: number, n: number): Array<{ epoch: number; saucePerDay: number; hbarPerDay: number }> {
+/**
+ * Pool LARI per epoch (SAUCE and HBAR per day) for the last `n` epochs that started at or before t, oldest → newest.
+ * With a data floor, epochs that ended at or before it (entirely older data) are left out.
+ */
+export function lariHistoryAt(db: DB, pool: PoolKey, t: number, n: number, minDataTs?: number): Array<{ epoch: number; saucePerDay: number; hbarPerDay: number }> {
   const rows = db
-    .prepare(`SELECT epoch, token, rate_per_sec FROM incentives WHERE pool = ? AND program = 'lari' AND epoch IS NOT NULL AND start_ts <= ? ORDER BY start_ts DESC`)
-    .all(pool, t) as Array<{ epoch: number; token: string; rate_per_sec: number }>;
+    .prepare(`SELECT epoch, token, rate_per_sec FROM incentives WHERE pool = ? AND program = 'lari' AND epoch IS NOT NULL AND start_ts <= ? AND end_ts > ? ORDER BY start_ts DESC`)
+    .all(pool, t, minDataTs ?? Number.MIN_SAFE_INTEGER) as Array<{ epoch: number; token: string; rate_per_sec: number }>;
   const by = new Map<number, { epoch: number; saucePerDay: number; hbarPerDay: number }>();
   for (const r of rows) {
     if (!by.has(r.epoch)) {
@@ -308,6 +313,13 @@ export interface PortfolioSourceOptions {
   farmCarryForwardSec?: number;
   /** Epochs of pool-2 LARI history in the context (default 4). */
   lariHistoryEpochs?: number;
+  /**
+   * Historical source only — data floor (unix s; default undefined = the whole cache): candles starting, swaps, pool
+   * states and V1 snapshots before it are never read (the base series of pool 9 / V1 160 too, via HistoricalOptions),
+   * LARI rows that ended at or before it are neither carried forward nor listed in the LARI history, and staking
+   * periods starting before it are ignored. Same result as a cache that begins at the floor.
+   */
+  minDataTs?: number;
 }
 
 export interface PortfolioDiagnostics {
@@ -377,6 +389,7 @@ function buildPortfolioMarket(a: BuildArgs): { market: PortfolioMarket; diag: Po
   if (prof.source !== 'moneyness') notes.push(`pool-2 liquidity: ${prof.source}${prof.obsTs !== undefined ? ` (observation ${Math.round((t - prof.obsTs) / 60)} min old)` : ''}`);
   const lariCarry = opts.lariCarryForwardSec ?? EPOCH_SEC;
   const farmCarry = opts.farmCarryForwardSec ?? 2 * DAY;
+  const floor = opts.minDataTs;
   const p2: V2PoolMarket = {
     pool: P2,
     P: R.P,
@@ -386,7 +399,7 @@ function buildPortfolioMarket(a: BuildArgs): { market: PortfolioMarket; diag: Po
     lpShare: p2Meta.lpShare,
     tickSpacing: p2Meta.tickSpacing ?? 60,
     lScale: lScale(p2Meta),
-    incentives: incentiveStreamsAt(db, P2, t, 'lari', lariCarry, notes),
+    incentives: incentiveStreamsAt(db, P2, t, 'lari', lariCarry, notes, floor),
   };
 
   const maxSnapAge = opts.v1SnapshotMaxAgeSec ?? 3 * DAY;
@@ -394,8 +407,8 @@ function buildPortfolioMarket(a: BuildArgs): { market: PortfolioMarket; diag: Po
   const at160 = v1At(view, P160, t, maxSnapAge, base.S);
   const m156 = getPool(P156);
   const c156 = lastValidCandle(view.c156, t, t - DAY);
-  let v156Incentives = incentiveStreamsAt(db, P156, t, 'v1farm', farmCarry, notes);
-  let v160Incentives = incentiveStreamsAt(db, P160, t, 'v1farm', farmCarry, notes);
+  let v156Incentives = incentiveStreamsAt(db, P156, t, 'v1farm', farmCarry, notes, floor);
+  let v160Incentives = incentiveStreamsAt(db, P160, t, 'v1farm', farmCarry, notes, floor);
   const live156 = a.v156Live;
   const v156Lraw = live156?.Lraw ?? at156.Lraw;
   if (v156Lraw === undefined) throw new Error(`no pair-156 liquidity (snapshot or candle) at or before ${t}`);
@@ -430,7 +443,7 @@ function buildPortfolioMarket(a: BuildArgs): { market: PortfolioMarket; diag: Po
     R: R.P,
     rReturns5m: fam.rReturns5m,
     ...(fam.rHourly.length > 0 ? { rHourlyReturns: fam.rHourly } : {}),
-    p9Incentives: incentiveStreamsAt(db, P9, t, 'lari', lariCarry, notes),
+    p9Incentives: incentiveStreamsAt(db, P9, t, 'lari', lariCarry, notes, floor),
     v160: { incentives: v160Incentives, lpSupplyRaw: lp160.lpSupplyRaw ?? 0, stakedLpRaw: lp160.stakedLpRaw ?? 0 },
     p2,
     v156,
@@ -438,7 +451,7 @@ function buildPortfolioMarket(a: BuildArgs): { market: PortfolioMarket; diag: Po
     context: {
       lariEpoch: epoch,
       nextEpochStartTs: epochStart(epoch + 1),
-      p2LariHistory: lariHistoryAt(db, P2, t, opts.lariHistoryEpochs ?? 4),
+      p2LariHistory: lariHistoryAt(db, P2, t, opts.lariHistoryEpochs ?? 4, floor),
       notes,
     },
   };
@@ -506,6 +519,12 @@ function realizedFromView(db: DB, view: PoolDataView, t0: number, t1: number, ma
 
 // ───────────────────────────── historical source ─────────────────────────────
 
+/** The staking history without the periods that start before the data floor (unchanged when there is no floor). */
+export function flooredStakingHistory(h: StakingHistory | undefined, minDataTs: number | undefined): StakingHistory | undefined {
+  if (!h || minDataTs === undefined) return h;
+  return { ...h, periods: h.periods.filter((p) => p.start >= minDataTs) };
+}
+
 export interface HistoricalPortfolioOptions extends HistoricalOptions, PortfolioSourceOptions {
   /** Staking APR by time (default: HistoricalStakingApr over data/cache/staking/rate-history.json, else the constant). */
   staking?: { aprAt(t: number): StakingApr };
@@ -529,7 +548,12 @@ export class HistoricalPortfolioSource implements PortfolioDataSource {
   ) {
     this.base = new HistoricalDataSource(db, opts);
     this.clock = this.base.now();
-    this.staking = opts.staking ?? new HistoricalStakingApr(loadStakingHistory());
+    this.staking = opts.staking ?? new HistoricalStakingApr(flooredStakingHistory(loadStakingHistory(), opts.minDataTs));
+  }
+
+  /** The data floor (options.minDataTs), undefined when the whole cache is read. */
+  get minDataTs(): number | undefined {
+    return this.opts.minDataTs;
   }
 
   now(): number {
@@ -548,8 +572,14 @@ export class HistoricalPortfolioSource implements PortfolioDataSource {
   }
 
   private data(): PoolDataView {
-    this.view ??= loadView(this.db, this.opts.p2Liquidity ?? DEFAULT_P2_LIQUIDITY);
+    const floor = this.opts.minDataTs;
+    this.view ??= loadView(this.db, this.opts.p2Liquidity ?? DEFAULT_P2_LIQUIDITY, floor !== undefined ? { from: floor, to: Number.MAX_SAFE_INTEGER, swapFrom: floor } : undefined);
     return this.view;
+  }
+
+  /** max(t, data floor). */
+  private floored(t: number): number {
+    return this.opts.minDataTs !== undefined ? Math.max(t, this.opts.minDataTs) : t;
   }
 
   private guard(what: string, t: number): void {
@@ -589,11 +619,11 @@ export class HistoricalPortfolioSource implements PortfolioDataSource {
     const view = this.data();
     const S0 = this.base.priceAtSync(t0);
     const r = realizedFromView(this.db, view, t0, t1, this.opts.v1SnapshotMaxAgeSec ?? 3 * DAY, S0);
-    const v160Volumes = v1VolumesFromCandles(loadCandles(this.db, P160, t0 - STEP_5M, t1), t0, t1);
+    const v160Volumes = v1VolumesFromCandles(loadCandles(this.db, P160, this.floored(t0 - STEP_5M), t1), t0, t1);
     return {
       t0,
       t1,
-      swaps: { [P9]: loadSwapsForPool(this.db, P9, t0, t1), [P2]: loadSwapsForPool(this.db, P2, t0, t1) },
+      swaps: { [P9]: loadSwapsForPool(this.db, P9, this.floored(t0), t1), [P2]: loadSwapsForPool(this.db, P2, this.floored(t0), t1) },
       v1VolumesUsd: { [P160]: v160Volumes, [P156]: r.v156Volumes },
       v1PoolLraw: r.v1PoolLraw,
       incentives: r.incentives,

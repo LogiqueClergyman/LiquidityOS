@@ -41,7 +41,7 @@ import { buildEarnTargets, type EarnTarget } from '../earn/candidates.ts';
 import { ASSETS, DEFAULT_MANDATE, type Asset, type AssetAmounts, type EarnCostModel, type EarnParams, type Mandate, type PoolKey, type PoolPosition, type PortfolioMarket, type PortfolioState, type RealizedPortfolioMarket, type V1PoolKey, type V2Position } from '../earn/contract.ts';
 import { DEFAULT_EARN_COSTS, profileArrays } from '../earn/costs.ts';
 import { DEFAULT_EARN_PARAMS } from '../earn/evaluate.ts';
-import { accruePortfolioLedgerDetailed, applyPortfolioTarget, initPortfolioLedger, markPortfolioLedger, withPortfolioMarket, type PortfolioLedgerMark, type PortfolioLedgerState } from '../earn/ledger.ts';
+import { accruePortfolioLedgerDetailed, applyPortfolioTarget, initPortfolioLedger, markPortfolioLedger, seedV2StateFromRealized, withPortfolioMarket, type PortfolioLedgerMark, type PortfolioLedgerState } from '../earn/ledger.ts';
 import { addAssets, assetUsd, clonePortfolio, emptyAssets, mandateCheckAmounts, positionAmounts, valueUsd } from '../earn/portfolio.ts';
 import { HistoricalPortfolioSource, type HistoricalPortfolioOptions } from '../earn/source.ts';
 import { accrueRealized, v2ActiveAt, type AccrueOptions } from '../earn/valuation.ts';
@@ -269,15 +269,7 @@ export function earnTargetById(pot: PortfolioState, market: PortfolioMarket, id:
  * pool until that pool's first swap after the start (pool 2 trades sparsely: often tens of minutes).
  */
 export function seedV2State(ledger: PortfolioLedgerState, source: Pick<EarnBaselineSource, 'realizedBetweenSync'>, t: number, lookbackSec = 86_400): PortfolioLedgerState {
-  const rm = source.realizedBetweenSync(t - lookbackSec, t);
-  const v2State: NonNullable<PortfolioLedgerState['v2State']> = { ...(ledger.v2State ?? {}) };
-  for (const k of ['v2:9', 'v2:2'] as const) {
-    const sw = (rm.swaps[k] ?? []).filter((x) => x.ts < t);
-    let last = sw[0];
-    for (const x of sw) if (last === undefined || x.ts >= last.ts) last = x;
-    if (last && v2State[k] === undefined) v2State[k] = { tick: last.tick, liquidity: last.liquidity, ts: last.ts };
-  }
-  return { ...ledger, v2State };
+  return seedV2StateFromRealized(ledger, source.realizedBetweenSync(t - lookbackSec, t), t);
 }
 
 // ───────────────────────────── main ─────────────────────────────

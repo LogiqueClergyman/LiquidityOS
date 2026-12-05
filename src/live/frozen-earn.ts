@@ -50,6 +50,8 @@ const CallPolicySchema = z
     onEpochChange: z.boolean(),
     heartbeatSec: z.number().nonnegative(),
     heartbeatSlackSec: z.number().nonnegative(),
+    /** Mandate-drift hysteresis (share points; default 0.05). */
+    driftTolerance: z.number().min(0).max(0.5),
   })
   .partial();
 

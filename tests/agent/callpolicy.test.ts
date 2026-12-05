@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_CALL_POLICY, hasNearTie, potInRange, shouldCallLlm, type CallPolicyEvaluation, type CallPolicyInput } from '../../src/agent/callpolicy.ts';
+import { DEFAULT_CALL_POLICY, DEFAULT_DRIFT_TOLERANCE, hasNearTie, mandateDriftOf, mandateDrifted, potInRange, shouldCallLlm, type CallPolicyEvaluation, type CallPolicyInput } from '../../src/agent/callpolicy.ts';
 import { validateDecision } from '../../src/agent/decide.ts';
 import { parseDecision } from '../../src/agent/schema.ts';
 import { makeEvaluation, makeHoldEvaluation, wireDecision } from './fixtures.ts';
@@ -72,6 +72,46 @@ describe('shouldCallLlm truth table', () => {
     const r = shouldCallLlm(input({ evaluation: { ...quietEval(), recommendation: 'SWITCH' }, inRange: false, anomalies: ['X'], mandateDrift: true, incentiveEpoch: 58, lastCall: null }), cfg);
     expect(r).toEqual({ call: false, reasons: [] });
     expect(DEFAULT_CALL_POLICY.heartbeatSec).toBe(21_600);
+  });
+});
+
+describe('MANDATE_DRIFT: hysteresis (driftTolerance) and onset only', () => {
+  const M = { usdTarget: 0.5, usdBand: 0.1, sauceCap: 0.25 };
+  const ev = (usdShare: number, sauceShare: number, ok = false): CallPolicyEvaluation => ({ ...quietEval(), currentMandate: { ok, usdShare, sauceShare } });
+
+  it('mandateDrifted: SAUCE share > cap + tol or |USD share − target| > band + tol (default tol 0.05)', () => {
+    expect(DEFAULT_CALL_POLICY.driftTolerance).toBe(DEFAULT_DRIFT_TOLERANCE);
+    expect(DEFAULT_DRIFT_TOLERANCE).toBe(0.05);
+    expect(mandateDrifted({ usdShare: 0.5, sauceShare: 0.29 }, M)).toBe(false); // above the hard cap, inside the tolerance
+    expect(mandateDrifted({ usdShare: 0.5, sauceShare: 0.31 }, M)).toBe(true);
+    expect(mandateDrifted({ usdShare: 0.36, sauceShare: 0 }, M)).toBe(false); // 0.14 from target ≤ 0.15
+    expect(mandateDrifted({ usdShare: 0.34, sauceShare: 0 }, M)).toBe(true);
+    expect(mandateDrifted({ usdShare: 0.66, sauceShare: 0 }, M)).toBe(true);
+    expect(mandateDrifted({ usdShare: 0.34, sauceShare: 0 }, M, 0.2)).toBe(false);
+    expect(mandateDrifted({ usdShare: 0.39, sauceShare: 0 }, M, 0)).toBe(true); // tol 0 = the hard mandate
+  });
+
+  it('the engine hard check (ok = false) inside the tolerance does not trigger when the shares and the mandate are known', () => {
+    expect(shouldCallLlm(input({ evaluation: ev(0.5, 0.28), mandate: M })).reasons).toEqual([]);
+    expect(shouldCallLlm(input({ evaluation: ev(0.5, 0.32), mandate: M })).reasons).toEqual(['MANDATE_DRIFT']);
+    // without the mandate: the legacy hard check
+    expect(shouldCallLlm(input({ evaluation: ev(0.5, 0.28) })).reasons).toEqual(['MANDATE_DRIFT']);
+    expect(mandateDriftOf(ev(0.5, 0.28), M)).toBe(false);
+    expect(mandateDriftOf(ev(0.5, 0.28), M, 0)).toBe(true);
+    expect(mandateDriftOf({ currentMandate: { ok: false } }, M)).toBe(true);
+    expect(mandateDriftOf({}, M)).toBe(false);
+  });
+
+  it('fires on onset only: not when the pot was already drifted at the previous cycle; the heartbeat brings the LLM back', () => {
+    expect(shouldCallLlm(input({ mandateDrift: true, mandateDriftPrev: false })).reasons).toEqual(['MANDATE_DRIFT']);
+    expect(shouldCallLlm(input({ mandateDrift: true, mandateDriftPrev: null })).reasons).toEqual(['MANDATE_DRIFT']);
+    expect(shouldCallLlm(input({ mandateDrift: true, mandateDriftPrev: true })).reasons).toEqual([]);
+    expect(shouldCallLlm(input({ mandateDrift: true, mandateDriftPrev: true, lastCall: { ts: T - 21_600, incentiveEpoch: 57 } })).reasons).toEqual(['HEARTBEAT']);
+    // a drift that ends and comes back fires again
+    expect(shouldCallLlm(input({ mandateDrift: false, mandateDriftPrev: true })).reasons).toEqual([]);
+    expect(shouldCallLlm(input({ mandateDrift: true, mandateDriftPrev: false })).call).toBe(true);
+    // the tolerance comes from the config when the flag is derived
+    expect(shouldCallLlm(input({ evaluation: ev(0.5, 0.28), mandate: M }), { ...DEFAULT_CALL_POLICY, driftTolerance: 0 }).reasons).toEqual(['MANDATE_DRIFT']);
   });
 });
 

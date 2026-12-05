@@ -39,6 +39,11 @@ export interface RunReplayOptions {
   costs?: CostModel;
   /** Scalar applied to modeled V2 fees (HistoricalDataSource feeCalibration). Undefined = none (1). */
   feeCalibration?: number;
+  /**
+   * Data floor of the historical sources (HistoricalOptions.minDataTs; undefined = the whole cache). The harness sets
+   * 2026-09-05 for TUNE / TEST and 2026-06-06 for HOLDOUT runs (windows.ts minDataTsFor).
+   */
+  minDataTs?: number;
   provider: LlmProvider;
   fallbackProvider?: LlmProvider | null;
   budget?: LlmBudget | null;
@@ -368,7 +373,8 @@ export async function runReplay(o: RunReplayOptions): Promise<ReplayReport> {
   const { dataEnd, historyStart } = historyBounds(db);
   if (window.end > dataEnd) throw new Error(`runReplay: window end ${iso(window.end)} is after the history's data end ${iso(dataEnd)}`);
 
-  const source = new HistoricalDataSource(db, { now: window.start, ...(o.feeCalibration !== undefined ? { feeCalibration: o.feeCalibration } : {}) });
+  const floorOpt = o.minDataTs !== undefined ? { minDataTs: o.minDataTs } : {};
+  const source = new HistoricalDataSource(db, { now: window.start, ...floorOpt, ...(o.feeCalibration !== undefined ? { feeCalibration: o.feeCalibration } : {}) });
   source.reload();
   const loop = AgentLoop.create({
     db,
@@ -423,7 +429,7 @@ export async function runReplay(o: RunReplayOptions): Promise<ReplayReport> {
     // Baselines on the same path.
     let baselines: BaselineResult[] = [];
     if (o.includeBaselines ?? true) {
-      const bsrc = new HistoricalDataSource(db, { now: window.start });
+      const bsrc = new HistoricalDataSource(db, { now: window.start, ...floorOpt });
       bsrc.reload();
       baselines = await computeBaselines({ source: bsrc, start: window.start, end: window.end, costs, params, v1PoolLrawAt: v1PoolLrawLookup(db) });
     }
@@ -478,6 +484,7 @@ export async function runReplay(o: RunReplayOptions): Promise<ReplayReport> {
       strategyDescriptions[b.name] = BASELINE_DESCRIPTIONS[b.name as BaselineName];
     }
     const report: ReplayReport = {
+      ...(o.minDataTs !== undefined ? { minDataTs: o.minDataTs } : {}),
       kind: 'replay-report',
       label: 'REPLAY',
       version: REPORT_VERSION,

@@ -48,7 +48,7 @@
 import { decide, type DecisionTolerance } from '../agent/decide.ts';
 import { decideEarn } from '../agent/decide-earn.ts';
 import type { LlmBudget } from '../agent/budget.ts';
-import { DEFAULT_CALL_POLICY, potInRange, shouldCallLlm, type CallPolicyConfig } from '../agent/callpolicy.ts';
+import { DEFAULT_CALL_POLICY, mandateDriftOf, potInRange, shouldCallLlm, type CallPolicyConfig } from '../agent/callpolicy.ts';
 import type { LlmProvider } from '../agent/llm/types.ts';
 import type { RecentDecision } from '../agent/prompt.ts';
 import { HOLD_ID as EARN_HOLD_ID } from '../earn/candidates.ts';
@@ -70,6 +70,7 @@ import {
   initPortfolioLedger,
   markPortfolioLedger,
   parsePortfolioLedgerState,
+  seedV2StateFromRealized,
   withPortfolioMarket,
   type PortfolioLedgerMark,
   type PortfolioLedgerState,
@@ -554,6 +555,8 @@ export class AgentLoop {
   private pLedger: PortfolioLedgerState | null = null;
   /** Earning mode: incentive epoch seen at the last decision-step call. */
   private lastCallEpoch: number | null = null;
+  /** Earning mode: the pot was drifted (call-policy hysteresis) at the previous cycle (MANDATE_DRIFT fires on onset). */
+  private lastCycleDrift: boolean | null = null;
   private lastR: number | null = null;
   private seq = 0;
   private anchorTs: number | null = null;
@@ -690,6 +693,10 @@ export class AgentLoop {
         .prepare(`SELECT CASE WHEN json_valid(decision_json) THEN json_extract(decision_json, '$.trigger.incentiveEpoch') END AS e FROM cycles WHERE run_id = ? AND triggered = 1 ORDER BY seq DESC LIMIT 1`)
         .get(this.runId) as { e: number | null } | undefined;
       this.lastCallEpoch = typeof ep?.e === 'number' ? ep.e : null;
+      const dr = db
+        .prepare(`SELECT CASE WHEN json_valid(decision_json) THEN json_extract(decision_json, '$.trigger.mandateDrift') END AS d FROM cycles WHERE run_id = ? AND d IS NOT NULL ORDER BY seq DESC LIMIT 1`)
+        .get(this.runId) as { d: number | null } | undefined;
+      this.lastCycleDrift = dr?.d === null || dr?.d === undefined ? null : dr.d === 1;
     } else this.ledger = parseLedgerState(JSON.parse(mark.state_json));
     this.seq = agg.seq;
     this.anchorTs = agg.first;
@@ -1206,6 +1213,15 @@ export class AgentLoop {
     if (!startLedger) {
       const p0 = await source.pricesAt(t);
       startLedger = initPortfolioLedger(p0.S, p0.R, t, { navUsd: this.bookStart.navUsd, widthPct: this.bookStart.widthPct, mandate: E.mandate, stakeIdleHbar: params.stakeIdleHbar });
+      // V2 pool states in force at t (LARI from the first interval on), seeded as the replay baselines do.
+      if (E.seedV2StateSec > 0) {
+        try {
+          startLedger = seedV2StateFromRealized(startLedger, await source.realizedBetween(t - E.seedV2StateSec, t), t);
+        } catch (e) {
+          if (e instanceof LookaheadError) throw e;
+          this.log(`cycle at ${t}: V2 pool states not seeded (${e instanceof Error ? e.message : String(e)}); LARI starts at each pool's first swap`);
+        }
+      }
     }
     let ledger = await advancePortfolioLedger(startLedger, source, t);
 
@@ -1282,6 +1298,7 @@ export class AgentLoop {
       // 5. Call policy → decision step (decideEarn) or the engine's HOLD stands.
       const inRange = potInRange(pot, S, R);
       const incentiveEpoch = market.context?.lariEpoch ?? null;
+      const mandateDrift = mandateDriftOf(evaluation, E.mandate, cp.driftTolerance);
       const call = shouldCallLlm(
         {
           mode: 'earning',
@@ -1290,11 +1307,13 @@ export class AgentLoop {
           inRange,
           anomalies,
           incentiveEpoch,
+          mandateDrift,
+          mandateDriftPrev: this.lastCycleDrift,
           lastCall: this.lastDecisionStepTs === null ? null : { ts: this.lastDecisionStepTs, incentiveEpoch: this.lastCallEpoch },
         },
         cp,
       );
-      trigger = { triggered: call.call, reasons: call.reasons, incentiveEpoch };
+      trigger = { triggered: call.call, reasons: call.reasons, incentiveEpoch, mandateDrift };
       if (call.call) {
         const context = buildEarnDecisionContext({
           seq,
@@ -1305,6 +1324,7 @@ export class AgentLoop {
           policy,
           evaluation,
           anomalies,
+          mandateDrift,
           inRange,
           recent: pickRecentDecisions(this.lastExecuted && !this.recent.some((r) => r.ts === this.lastExecuted?.ts) ? [this.lastExecuted, ...this.recent] : this.recent),
           anonymize: this.decider.anonymize,
@@ -1467,6 +1487,7 @@ export class AgentLoop {
       this.lastDecisionStepTs = t;
       this.lastCallEpoch = trigger.incentiveEpoch ?? null;
     }
+    if (trigger.mandateDrift !== undefined) this.lastCycleDrift = trigger.mandateDrift; // a data-failure cycle keeps the previous flag
     this.seq = seq;
     this.pLedger = ledger;
     this.lastCycleTs = t;
@@ -1545,17 +1566,22 @@ export class AgentLoop {
   /** Earning grading: every candidate's target re-valued on the realized path (gradePortfolioDecision). */
   private async gradeMaturedEarn(E: ResolvedEarning, t: number): Promise<number> {
     const H = this.gradeHorizonSec;
-    const rows = this.db
-      .prepare(
-        `SELECT c.id, c.seq, c.ts, c.s, c.chosen, c.snapshot_json, c.evaluation_json, c.receipt_seq, m.state_json AS mark_state
-         FROM cycles c
-         LEFT JOIN grades g ON g.cycle_id = c.id
-         LEFT JOIN book_marks m ON m.run_id = c.run_id AND m.ts = c.ts
-         WHERE c.run_id = ? AND g.cycle_id IS NULL AND c.ts + ? <= ?
-           AND json_valid(c.evaluation_json) AND json_extract(c.evaluation_json, '$.holdId') IS NOT NULL
-         ORDER BY c.seq`,
-      )
-      .all(this.runId, H, t) as Array<{ id: string; seq: number; ts: number; s: number; chosen: string; snapshot_json: string; evaluation_json: string; receipt_seq: number | null; mark_state: string | null }>;
+    // Ungraded matured cycles first (index-only), THEN their JSON: an earning evaluation is ≈ 330 KB, and testing
+    // json_valid on every cycle of the run at every step made a long replay quadratic. Same rows, same order as the
+    // former single query (json_valid + holdId filter applied below).
+    const ids = this.db
+      .prepare(`SELECT c.id FROM cycles c WHERE c.run_id = ? AND c.ts + ? <= ? AND NOT EXISTS (SELECT 1 FROM grades g WHERE g.cycle_id = c.id) ORDER BY c.seq`)
+      .all(this.runId, H, t) as Array<{ id: string }>;
+    if (ids.length === 0) return 0;
+    const one = this.db.prepare(
+      `SELECT c.id, c.seq, c.ts, c.s, c.chosen, c.snapshot_json, c.evaluation_json, c.receipt_seq, m.state_json AS mark_state
+       FROM cycles c LEFT JOIN book_marks m ON m.run_id = c.run_id AND m.ts = c.ts
+       WHERE c.id = ? AND json_valid(c.evaluation_json) AND json_extract(c.evaluation_json, '$.holdId') IS NOT NULL`,
+    );
+    const rows = ids
+      .filter((x) => !this.gradeFailures.has(x.id))
+      .map((x) => one.get(x.id) as { id: string; seq: number; ts: number; s: number; chosen: string; snapshot_json: string; evaluation_json: string; receipt_seq: number | null; mark_state: string | null } | undefined)
+      .filter((r): r is NonNullable<typeof r> => r !== undefined);
     let n = 0;
     for (const r of rows) {
       if (this.gradeFailures.has(r.id)) continue;

@@ -18,6 +18,12 @@
  *       D8 model A/B on the same points (guarded).
  *   npx tsx scripts/replay.ts report <runId>
  *       Print a run's report and regenerate REPLAY_RESULTS.md.
+ *   npx tsx scripts/replay.ts earn <tune|validate|freeze|baselines|prompt-dev|ab> …
+ *   npx tsx scripts/replay.ts holdout <base|earn> --holdout [--llm --yes] [--force-rerun]
+ *       EARNING MODE and the HOLDOUT (research/12): see scripts/replay-earn.ts.
+ *
+ * Data floors (research/12 §10): base TUNE / TEST runs read nothing before 2026-09-05 (minDataTs), so the June
+ * backfill of the cache (the HOLDOUT) never reaches a development run; TEST ends at 2026-12-04 21:00 UTC.
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -36,7 +42,7 @@ import { openDb, type DB } from '../src/store/db.ts';
 import { computeBaselines } from '../src/replay/baselines.ts';
 import { confirmGuard, decisionAt, estimateCost, formatEstimate, llmProviderGuard, sampleDecisionPoints, summarizeDecisions, type DecisionPoint } from '../src/replay/llm-dev.ts';
 import { feeRatio, finiteOrNull } from '../src/replay/metrics.ts';
-import { writeResultsMd, formatStrategyTable } from '../src/replay/results-md.ts';
+import { formatStrategyTable } from '../src/replay/results-md.ts';
 import { deleteRun, readReport, runGrades, runReplay, v1PoolLrawLookup, type ReplayReport } from '../src/replay/run.ts';
 import {
   comboLabel,
@@ -50,7 +56,10 @@ import {
   type FeeCalibrationScan,
   type TuneComboResult,
 } from '../src/replay/tune.ts';
-import { iso, replayWindows, windowByName, windowDays, type ReplayWindow } from '../src/replay/windows.ts';
+import { DEV_MIN_DATA_TS, iso, replayWindows, windowByName, windowDays, type ReplayWindow } from '../src/replay/windows.ts';
+import { EARN_HELP, FROZEN_EARN_JSON, readEarnTuneJson, runEarnCli } from './replay-earn.ts';
+import { formatEarnStrategyTable, writeResultsMdV2, type FrozenEarnLike } from '../src/replay/results-earn-md.ts';
+import { readEarnReport } from '../src/replay/run-earn.ts';
 
 export const TUNE_JSON = resolve(ROOT, 'data', 'replay', 'tune.json');
 export const FROZEN_JSON = resolve(ROOT, 'config', 'frozen-params.json');
@@ -106,7 +115,7 @@ const OBJECTIVE = 'mean(daily excess vs hold) − 0.5 · max(0, −CVaR5(daily e
 // ---------------------------------------------------------------------------------------------
 
 /** Flags that never take a value. */
-const BOOL_FLAGS = new Set(['yes', 'llm', 'replace', 'collect']);
+const BOOL_FLAGS = new Set(['yes', 'llm', 'replace', 'collect', 'holdout', 'force-rerun', 'keep-full']);
 
 export function parseArgs(argv: readonly string[]): { cmd: string; pos: string[]; flags: Map<string, string | true> } {
   const [cmd = 'help', ...rest] = argv;
@@ -162,14 +171,19 @@ function winInfo(w: ReplayWindow) {
 
 function regenerateResults(db: DB, out: (s: string) => void): void {
   const sens = (db.prepare(`SELECT id FROM runs WHERE id LIKE 'test-sensitivity-c%' ORDER BY id`).all() as Array<{ id: string }>).map((r) => readReport(db, r.id)).filter((r): r is ReplayReport => r !== null);
-  const md = writeResultsMd({
+  const md = writeResultsMdV2({
     db,
     file: RESULTS_MD,
-    tune: readTuneJson(),
-    frozen: existsSync(FROZEN_JSON) ? readFrozen() : null,
-    engineOnly: readReport(db, TEST_ENGINE_RUN),
-    llm: readReport(db, TEST_LLM_RUN),
-    sensitivity: sens,
+    base: {
+      db,
+      tune: readTuneJson(),
+      frozen: existsSync(FROZEN_JSON) ? readFrozen() : null,
+      engineOnly: readReport(db, TEST_ENGINE_RUN),
+      llm: readReport(db, TEST_LLM_RUN),
+      sensitivity: sens,
+    },
+    earnTune: readEarnTuneJson(),
+    frozenEarn: existsSync(FROZEN_EARN_JSON) ? (JSON.parse(readFileSync(FROZEN_EARN_JSON, 'utf8')) as FrozenEarnLike) : null,
   });
   out(`wrote ${RESULTS_MD} (${md.length} chars)`);
 }
@@ -341,6 +355,7 @@ async function cmdTuneWorker(flags: Map<string, string | true>, out: (s: string)
     label: `tune ${tag} ${comboLabel(combo)}`,
     runId: comboRunId(tag, combo.index),
     replace: true,
+    minDataTs: DEV_MIN_DATA_TS,
     includeBaselines: false,
     progressEvery: 336,
     log: out,
@@ -407,6 +422,7 @@ async function cmdTest(flags: Map<string, string | true>, deps: Required<Pick<Cl
       label: `TEST · SENSITIVITY (not frozen, not selected): ${comboLabel(combo)}`,
       runId: id,
       replace: true,
+      minDataTs: DEV_MIN_DATA_TS,
       log: out,
       extra: { sensitivity: true, tuneComboIndex: idx },
     });
@@ -430,6 +446,7 @@ async function cmdTest(flags: Map<string, string | true>, deps: Required<Pick<Cl
       label: 'TEST · engine only (stub decision step)',
       runId: TEST_ENGINE_RUN,
       replace: true,
+      minDataTs: DEV_MIN_DATA_TS,
       log: out,
       extra: { frozenFrom: frozen.tuneRunId, frozenAt: frozen.frozenAt },
     });
@@ -470,6 +487,7 @@ async function cmdTest(flags: Map<string, string | true>, deps: Required<Pick<Cl
     label: `TEST · full agent (${provider.model})`,
     runId: TEST_LLM_RUN,
     replace: flags.has('replace'),
+    minDataTs: DEV_MIN_DATA_TS,
     log: out,
     extra: { frozenFrom: frozen.tuneRunId, frozenAt: frozen.frozenAt },
   });
@@ -486,7 +504,7 @@ async function cmdBaselines(flags: Map<string, string | true>, out: (s: string) 
   const db = openReplayDb();
   const ws = replayWindows(db);
   const w = windowByName(ws, strFlag(flags, 'window', 'test'));
-  const src = new HistoricalDataSource(db, { now: w.start });
+  const src = new HistoricalDataSource(db, { now: w.start, minDataTs: DEV_MIN_DATA_TS });
   src.reload();
   const t0 = performance.now();
   const res = await computeBaselines({ source: src, start: w.start, end: w.end, v1PoolLrawAt: v1PoolLrawLookup(db) });
@@ -638,6 +656,15 @@ async function cmdAb(flags: Map<string, string | true>, deps: Required<Pick<CliD
 async function cmdReport(pos: string[], out: (s: string) => void, err: (s: string) => void): Promise<number> {
   const db = openReplayDb();
   const id = pos[0] ?? TEST_ENGINE_RUN;
+  const er = readEarnReport(db, id);
+  if (er) {
+    out(formatEarnStrategyTable(er));
+    const c = er.calibration;
+    if (c) out(`calibration (n=${c.n}): mean regret $${c.meanRegret.toFixed(2)}; fees realized/forecast pooled ${c.fees.pooled.ratio.toFixed(3)}, chosen ${c.fees.chosen.ratio.toFixed(3)}; incentives pooled ${c.incentives.pooled.ratio.toFixed(3)}, chosen ${c.incentives.chosen.ratio.toFixed(3)}`);
+    out(`worst days: ${er.worstDays.map((d) => `${d.dateUtc} ${d.excessVsHoldUsd.toFixed(2)}`).join('; ')}`);
+    regenerateResults(db, out);
+    return 0;
+  }
   const r = readReport(db, id);
   if (!r) {
     const row = db.prepare('SELECT report_json FROM runs WHERE id = ?').get(id) as { report_json: string | null } | undefined;
@@ -674,7 +701,8 @@ const HELP = `REPLAY CLI — npx tsx scripts/replay.ts <tune|test|baselines|prom
   baselines [--window test|tune]                   static baselines as replay-baseline runs
   prompt-dev --n 150 [--yes]                       sampled TUNE decision points through the configured LLM (guarded)
   ab --n 50 --models claude-haiku-5-5,claude-sonnet-5-5 [--yes]   D8 model A/B (guarded)
-  report <runId>                                   print a run report, regenerate REPLAY_RESULTS.md`;
+  report <runId>                                   print a run report, regenerate REPLAY_RESULTS.md
+${EARN_HELP}`;
 
 export async function runCli(argv: readonly string[], deps: CliDeps = {}): Promise<number> {
   const out = deps.out ?? ((s: string) => console.log(s));
@@ -696,6 +724,16 @@ export async function runCli(argv: readonly string[], deps: CliDeps = {}): Promi
       return cmdAb(flags, d);
     case 'report':
       return cmdReport(pos, out, err);
+    case 'earn':
+    case 'holdout':
+      return runEarnCli(cmd, pos, flags, {
+        out,
+        err,
+        db: deps.db ?? openReplayDb,
+        ...(deps.env ? { env: deps.env } : {}),
+        readBaseFrozen: () => readFrozen(),
+        regenerate: (db) => regenerateResults(db, out),
+      });
     default:
       out(HELP);
       return cmd === 'help' || cmd === '--help' ? 0 : 1;

@@ -52,7 +52,8 @@
     "onMandateDrift": true,
     "onEpochChange": true,
     "heartbeatSec": 21600,
-    "heartbeatSlackSec": 60
+    "heartbeatSlackSec": 60,
+    "driftTolerance": 0.05
   },
   "feeCalibration": 1,
   "rail": { "stakeNodeId": 0, "sauceSwapVenue": "v2" },

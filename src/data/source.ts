@@ -543,6 +543,13 @@ export interface HistoricalOptions extends SeriesOptions {
   feeCalibration?: number;
   /** market(t) throws StaleDataError if the newest pool-9 candle ends earlier than this before t (default 3600). */
   maxCandleAgeSec?: number;
+  /**
+   * Data floor (unix s, opt-in; default undefined = read the whole cache). Rows older than the floor are never read:
+   * candles that START before it, swaps and pool states with ts before it. Every series and lookback (5-minute and
+   * hourly returns, volumes, the liquidity model / profile, the fallbacks) then behaves exactly as on a cache that
+   * begins at the floor. The replay harness sets it so development runs never see HOLDOUT data (research/12 §10).
+   */
+  minDataTs?: number;
 }
 
 interface SwapColumns {
@@ -564,10 +571,11 @@ class HistoryIndex {
   readonly hourlyTs: number[];
   readonly hourlyLiq: number[];
 
-  constructor(db: DB) {
+  constructor(db: DB, minDataTs = 0) {
     const all = Number.MAX_SAFE_INTEGER;
-    this.c9 = loadCandles(db, POOL9, 0, all);
-    this.c160 = loadCandles(db, POOL160, 0, all);
+    const floor = Number.isFinite(minDataTs) ? Math.max(0, minDataTs) : 0;
+    this.c9 = loadCandles(db, POOL9, floor, all);
+    this.c160 = loadCandles(db, POOL160, floor, all);
     this.ends9 = this.c9.map((c) => c.endTs);
     this.ends160 = this.c160.map((c) => c.endTs);
     const ts: number[] = [];
@@ -576,9 +584,9 @@ class HistoryIndex {
     const liqA: number[] = [];
     const vin: number[] = [];
     const rows = db
-      .prepare('SELECT ts, sqrt_price_x96, liquidity, tick, amount0, amount1 FROM swaps WHERE pool = ? ORDER BY ts, log_index')
+      .prepare('SELECT ts, sqrt_price_x96, liquidity, tick, amount0, amount1 FROM swaps WHERE pool = ? AND ts >= ? ORDER BY ts, log_index')
       .raw(true)
-      .iterate(POOL9) as IterableIterator<[number, string, string, number, string, string]>;
+      .iterate(POOL9, floor) as IterableIterator<[number, string, string, number, string, string]>;
     for (const [t, sqrtP, liq, tick, a0, a1] of rows) {
       ts.push(Number(t));
       S.push(sFromSqrtPriceX96(sqrtP));
@@ -587,7 +595,7 @@ class HistoryIndex {
       vin.push(swapInputUsd({ amount0: a0, amount1: a1, sqrtPriceX96: sqrtP }));
     }
     this.sw = { ts, S, tick: tickA, liq: liqA, vin };
-    const hs = db.prepare('SELECT ts, liquidity FROM pool_state_hourly WHERE pool = ? ORDER BY ts').all(POOL9) as Array<{ ts: number; liquidity: string }>;
+    const hs = db.prepare('SELECT ts, liquidity FROM pool_state_hourly WHERE pool = ? AND ts >= ? ORDER BY ts').all(POOL9, floor) as Array<{ ts: number; liquidity: string }>;
     this.hourlyTs = hs.map((h) => h.ts);
     this.hourlyLiq = hs.map((h) => Number(h.liquidity));
   }
@@ -642,11 +650,16 @@ export class HistoricalDataSource implements DataSource {
 
   /** Re-read the DB (new rows from a background fetch). */
   reload(): void {
-    this.idx = new HistoryIndex(this.db);
+    this.idx = new HistoryIndex(this.db, this.opts.minDataTs);
+  }
+
+  /** The data floor (HistoricalOptions.minDataTs), undefined when the whole cache is read. */
+  get minDataTs(): number | undefined {
+    return this.opts.minDataTs;
   }
 
   private index(): HistoryIndex {
-    if (!this.idx) this.idx = new HistoryIndex(this.db);
+    if (!this.idx) this.idx = new HistoryIndex(this.db, this.opts.minDataTs);
     return this.idx;
   }
 
@@ -739,7 +752,7 @@ export class HistoricalDataSource implements DataSource {
 
   async swapsBetween(t0: number, t1: number): Promise<SwapEvent[]> {
     this.guard('swapsBetween', t1);
-    return loadSwaps(this.db, t0, t1);
+    return loadSwaps(this.db, this.opts.minDataTs !== undefined ? Math.max(t0, this.opts.minDataTs) : t0, t1);
   }
 
   async priceAt(t: number): Promise<number> {

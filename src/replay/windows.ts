@@ -58,12 +58,17 @@ export function windowDays(w: ReplayWindow): number {
   return (w.end - w.start) / DAY;
 }
 
-export function windowsFromBounds(firstCandleEnd: number, lastCompleteTs: number): ReplayWindows {
+/**
+ * Windows of a history. TEST ends at the last complete hour of data, capped at `opts.testEnd` when given
+ * (`replayWindows` caps the base calendar at VALIDATE.end = 2026-12-04 21:00 UTC so base results stay reproducible
+ * while the cache keeps growing).
+ */
+export function windowsFromBounds(firstCandleEnd: number, lastCompleteTs: number, opts: { testEnd?: number } = {}): ReplayWindows {
   const historyStart = Math.ceil(firstCandleEnd / DAY) * DAY;
   const dataEnd = Math.floor(lastCompleteTs / 300) * 300;
   const tuneStart = historyStart + WARMUP_DAYS * DAY;
   const tuneEnd = historyStart + TUNE_LAST_DAY * DAY;
-  const testEnd = Math.floor(dataEnd / HOUR) * HOUR;
+  const testEnd = Math.min(Math.floor(dataEnd / HOUR) * HOUR, opts.testEnd ?? Number.POSITIVE_INFINITY);
   if (!(testEnd > tuneEnd)) throw new Error(`replay windows: history ends ${iso(dataEnd)}, before the end of day ${TUNE_LAST_DAY} (${iso(tuneEnd)})`);
   return {
     historyStart,
@@ -96,10 +101,17 @@ export function historyBounds(db: DB): HistoryBounds {
   return { firstCandleEnd: first, lastCompleteTs, historyStart: Math.ceil(calendarFirst / DAY) * DAY, dataEnd: Math.floor(lastCompleteTs / 300) * 300 };
 }
 
+/**
+ * The base replay windows of the cache. On the real calendar (Day 1 = 2026-09-05) TEST is fixed to end at
+ * VALIDATE.end (2026-12-04 21:00 UTC) instead of the last complete hour, so base TEST results are reproducible.
+ */
 export function replayWindows(db: DB): ReplayWindows {
   const b = historyBounds(db);
-  return windowsFromBounds(baseCalendarFirstCandleEnd(b.firstCandleEnd, b.lastCompleteTs), b.lastCompleteTs);
+  const first = baseCalendarFirstCandleEnd(b.firstCandleEnd, b.lastCompleteTs);
+  const onBaseCalendar = Math.ceil(first / DAY) * DAY === BASE_CALENDAR_START;
+  return windowsFromBounds(first, b.lastCompleteTs, onBaseCalendar ? { testEnd: VALIDATE.end } : {});
 }
+
 
 export function windowByName(w: ReplayWindows, name: string): ReplayWindow {
   if (name === 'tune') return w.tune;
@@ -185,4 +197,19 @@ export function earnWindowByName(name: string, allowHoldout = false): NamedWindo
 export function baseCalendarFirstCandleEnd(firstCandleEnd: number, lastCompleteTs: number): number {
   if (firstCandleEnd < BASE_CALENDAR_START && windowsOverlap(firstCandleEnd, lastCompleteTs, HOLDOUT.start, HOLDOUT.end)) return BASE_CALENDAR_START;
   return firstCandleEnd;
+}
+
+// ───────────────────────────── data floors ─────────────────────────────
+
+/**
+ * Data floors (research/12 §10; `minDataTs` of HistoricalDataSource / HistoricalPortfolioSource): development runs
+ * (TUNE / VALIDATE / base TEST) read nothing before 2026-09-05 00:00 UTC — what the base replays saw before the
+ * June backfill — and HOLDOUT runs nothing before 2026-06-06 00:00 UTC (WARMUP_A start).
+ */
+export const DEV_MIN_DATA_TS: number = BASE_CALENDAR_START;
+export const HOLDOUT_MIN_DATA_TS: number = WARMUP_A.start;
+
+/** The data floor of a replay window: a HOLDOUT-overlapping window → 2026-06-06, any other → 2026-09-05. */
+export function minDataTsFor(w: Pick<ReplayWindow, 'start' | 'end'>): number {
+  return windowsOverlap(w.start, w.end, HOLDOUT.start, HOLDOUT.end) ? HOLDOUT_MIN_DATA_TS : DEV_MIN_DATA_TS;
 }

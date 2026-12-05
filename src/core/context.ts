@@ -60,6 +60,8 @@ export interface TriggerResult {
   reasons: TriggerReason[];
   /** Earning runs: the incentive (LARI) epoch at the cycle (null when unknown); the call policy's EPOCH_CHANGE reference. */
   incentiveEpoch?: number | null;
+  /** Earning runs: the pot was drifted outside the mandate (with the call policy's hysteresis) at the cycle. */
+  mandateDrift?: boolean;
 }
 
 /** Pre-decision gate flags that count as anomalies (data / oracle problems, not pause or cooldown). */
