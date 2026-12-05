@@ -198,6 +198,98 @@ const MIGRATIONS: string[] = [
     PRIMARY KEY (source, hash)
   );
   `,
+  // 7: AGENT MODE sessions + memory (research 15 §9.1, src/agentic/memory). Additive only (new tables).
+  //    memory_events is the append-only, hash-chained source of truth (hash = sha256(prev_hash ‖ jcs(event)));
+  //    mem_episodes / mem_notes / mem_rules are caches rebuilt from it (MemoryStore.rebuild reproduces them exactly).
+  `
+  CREATE TABLE IF NOT EXISTS llm_sessions (
+    id TEXT PRIMARY KEY,                 -- '<run_id>:S<n>'
+    run_id TEXT NOT NULL, n INTEGER NOT NULL, cycle_id TEXT NOT NULL,
+    ts INTEGER NOT NULL,                 -- loop/decision time (unix s)
+    model TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,        -- sha256(system prompt + tool defs + schema)
+    memory_mode TEXT NOT NULL CHECK (memory_mode IN ('off','read','full')),
+    mem_head_seq INTEGER NOT NULL, mem_head_hash TEXT NOT NULL,
+    digest_hash TEXT NOT NULL, briefing_hash TEXT NOT NULL, transcript_hash TEXT NOT NULL,
+    mem_write_hash TEXT,                 -- NULL when the session appended no memory events
+    steps INTEGER NOT NULL, mem_calls INTEGER NOT NULL,
+    status TEXT NOT NULL,                -- SessionEnd ('ACCEPTED' | 'HOLD' | 'HOLD_REJECTED' | ...)
+    usage_json TEXT NOT NULL, cost_usd REAL NOT NULL,
+    UNIQUE (run_id, n)
+  );
+  CREATE TABLE IF NOT EXISTS session_steps (
+    session_id TEXT NOT NULL, idx INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('briefing','model','tool_result','terminal','validation')),
+    tool TEXT, tool_use_id TEXT,
+    args_json TEXT,                      -- canonical tool input
+    content_json TEXT NOT NULL,          -- canonical block(s) exactly as sent/received
+    content_hash TEXT NOT NULL,
+    deterministic INTEGER NOT NULL,      -- 1 => verify must reproduce content_json from args
+    PRIMARY KEY (session_id, idx)
+  );
+  CREATE TABLE IF NOT EXISTS memory_events (
+    run_id TEXT NOT NULL, seq INTEGER NOT NULL,   -- seq 1.. per run
+    ts INTEGER NOT NULL,                 -- when the fact became true: decision ts | horizon end (OUTCOME) | owner/agent time
+    kind TEXT NOT NULL CHECK (kind IN ('EPISODE','OUTCOME','NOTE','NOTE_RETIRE','HYPOTHESIS','HYPOTHESIS_CLOSE',
+                                       'PLAN','RULE','RULE_STATE','RULE_FIRE','OWNER','SEED','CLEAR')),
+    actor TEXT NOT NULL CHECK (actor IN ('system','agent','rule','owner')),
+    session_id TEXT, ref TEXT NOT NULL,  -- D117 | N12 | H9 | R3 | P | O2 | C1 | S1
+    payload_json TEXT NOT NULL,          -- canonical JSON (jcs)
+    prev_hash TEXT NOT NULL, hash TEXT NOT NULL,  -- genesis prev_hash = 64 x '0'
+    PRIMARY KEY (run_id, seq)
+  );
+  CREATE INDEX IF NOT EXISTS memory_events_ref ON memory_events(run_id, ref);
+  CREATE INDEX IF NOT EXISTS memory_events_kind_ts ON memory_events(run_id, kind, ts);
+  CREATE TABLE IF NOT EXISTS mem_episodes (
+    run_id TEXT NOT NULL, id TEXT NOT NULL,       -- D<n>
+    seq INTEGER NOT NULL, ts INTEGER NOT NULL,    -- EPISODE event seq / decision time
+    kind TEXT NOT NULL,                  -- SESSION | RULE | AUTO
+    cycle_id TEXT NOT NULL, session_id TEXT, session_n INTEGER, rule_id TEXT,
+    trigger_json TEXT NOT NULL, fp_json TEXT NOT NULL,  -- trigger list / situation fingerprint (buckets)
+    engine_choice TEXT NOT NULL,         -- engine policy id at the decision (real keys)
+    action TEXT NOT NULL,                -- HOLD | PROPOSE | RECENTRE | EXIT
+    chosen TEXT NOT NULL,                -- chosen policy/target id (real keys)
+    family TEXT NOT NULL,                -- HOLD | RESERVE | V2 | V1 | MIX
+    accepted INTEGER NOT NULL,           -- 1 = executed as chosen
+    end_code TEXT,                       -- SessionEnd
+    confidence TEXT,
+    fcst1_mean REAL, fcst1_p05 REAL, fcst1_p95 REAL,   -- forecast day-1 excess vs HOLD (USD): mean / 5% / 95%
+    fcst7_mean REAL, fcst7_p05 REAL, fcst7_p95 REAL,   -- forecast day-7 excess vs HOLD (USD)
+    fcst_pexit REAL,                     -- forecast probability of leaving the range within 7 d
+    fcst_inc7 REAL, fcst_fee7 REAL,      -- forecast 7-d incentive / fee income of the chosen target (USD)
+    engine7_mean REAL,                   -- forecast day-7 excess of the engine's own choice (USD)
+    justification TEXT,                  -- agent text (unverified; never shown as fact)
+    h1_end INTEGER NOT NULL, h7_end INTEGER NOT NULL,  -- horizon ends (decision ts + 1 d / + 7 d)
+    matured1 INTEGER NOT NULL DEFAULT 0, matured7 INTEGER NOT NULL DEFAULT 0,
+    real1 REAL, regret1 REAL, pct1 REAL, -- day 1: realized excess vs HOLD (USD), regret vs best in hindsight (>= 0), forecast percentile (0..1)
+    real7 REAL, regret7 REAL, pct7 REAL, -- day 7: same
+    dev_vs_engine7 REAL,                 -- day 7: realized(chosen) - realized(engine choice), USD
+    best7 TEXT,                          -- day 7: best-in-hindsight id
+    exited7 INTEGER,                     -- day 7: price left the chosen range (1/0/NULL)
+    inc_ratio7 REAL, fee_ratio7 REAL,    -- day 7: realized / forecast incentive and fee income
+    PRIMARY KEY (run_id, id)
+  );
+  CREATE INDEX IF NOT EXISTS mem_episodes_ts ON mem_episodes(run_id, ts);
+  CREATE TABLE IF NOT EXISTS mem_notes (
+    run_id TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL,  -- N<n> (notes) | H<n> (hypotheses)
+    kind TEXT NOT NULL,                  -- LESSON | OBSERVATION | PROCEDURAL_PROPOSAL | OWNER | HYPOTHESIS
+    tier TEXT NOT NULL,                  -- agent | owner | seed
+    text TEXT NOT NULL, tags_json TEXT NOT NULL,
+    claim_json TEXT, evidence_json TEXT NOT NULL, confidence TEXT,
+    created_session INTEGER NOT NULL, created_ts INTEGER NOT NULL, expires_session INTEGER,
+    supersedes TEXT, owner_state TEXT NOT NULL DEFAULT 'active',   -- active | pinned | retired
+    event_seq INTEGER NOT NULL,
+    PRIMARY KEY (run_id, id, version)
+  );
+  CREATE TABLE IF NOT EXISTS mem_rules (
+    run_id TEXT NOT NULL, id TEXT NOT NULL, version INTEGER NOT NULL,  -- R<n>
+    status TEXT NOT NULL,                -- ACTIVE | SUSPENDED | EXPIRED | RETIRED (stored transitions; expiry/auto-suspend also computed at read time)
+    spec_json TEXT NOT NULL, created_session INTEGER NOT NULL, created_ts INTEGER NOT NULL, expires_ts INTEGER NOT NULL,
+    fires_total INTEGER NOT NULL DEFAULT 0, last_fire_ts INTEGER, net_vs_hold_usd REAL, suspended_reason TEXT,
+    event_seq INTEGER NOT NULL,
+    PRIMARY KEY (run_id, id, version)
+  );
+  `,
 ];
 
 let instance: DB | undefined;

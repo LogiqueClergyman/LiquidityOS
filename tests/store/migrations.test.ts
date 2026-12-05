@@ -11,7 +11,7 @@ describe('migration 6 (incentives, v1_reserves, incentive_snapshots)', () => {
   it('applies on a fresh in-memory DB together with migrations 1–5', () => {
     const db = new Database(':memory:');
     migrate(db);
-    expect(version(db)).toBe(6);
+    expect(version(db)).toBe(7); // 7 = agent memory (src/agentic/memory)
     expect(tables(db)).toEqual(
       expect.arrayContaining(['candles', 'swaps', 'pool_state_hourly', 'fetch_state', 'actions', 'llm_calls', 'receipts', 'schedules', 'runs', 'cycles', 'book_marks', 'grades', 'incentives', 'v1_reserves', 'incentive_snapshots']),
     );
@@ -33,12 +33,12 @@ describe('migration 6 (incentives, v1_reserves, incentive_snapshots)', () => {
     db.prepare(`INSERT INTO fetch_state (key, value, updated_at) VALUES ('candles:v2:9:0', 'done', 1)`).run();
     const before = { candles: columns(db, 'candles'), swaps: columns(db, 'swaps'), state: columns(db, 'pool_state_hourly') };
     migrate(db);
-    expect(version(db)).toBe(6);
+    expect(version(db)).toBe(7); // 7 = agent memory (src/agentic/memory)
     expect(tables(db)).toEqual(expect.arrayContaining(['incentives', 'v1_reserves', 'incentive_snapshots']));
     expect({ candles: columns(db, 'candles'), swaps: columns(db, 'swaps'), state: columns(db, 'pool_state_hourly') }).toEqual(before);
     expect(db.prepare('SELECT COUNT(*) n FROM candles').get()).toEqual({ n: 1 });
     expect(db.prepare(`SELECT value FROM fetch_state WHERE key = 'candles:v2:9:0'`).get()).toEqual({ value: 'done' });
     migrate(db); // no-op
-    expect(version(db)).toBe(6);
+    expect(version(db)).toBe(7); // 7 = agent memory (src/agentic/memory)
   });
 });
