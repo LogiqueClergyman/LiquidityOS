@@ -396,6 +396,24 @@ HCS receipt: topic `0.0.11735401`, sequence 3 (tx `0.0.11735398@1796438316.49050
 scores re-computed byte-identical, vetted choice, policy recomputed, prompt/output hashes, all 4 transactions
 SUCCESS on the mirror node; the LLM call is not re-run).
 
+**First LLM agent-mode decision with automatic owner co-sign, run `live-agent-agent-1796512738`, cycle 1
+(2026-12-05 23:25 UTC).** Nemotron 3.5 Super evaluated the engine's preferred option (`t1`: worst week 1.70% ≤ 3%,
+stress ≤ 6%, mandate ok) and proposed pool 2 ±0.6% at 10% of NAV with a re-centre rule. The first switch moves
+$2,298.82 of the pot (above the $600 autonomy cap), so it needed the owner; in `OWNER_SIGNING=auto` the worker
+signed the approval schedule itself and executed in the same cycle:
+
+| Step | Transaction |
+|---|---|
+| Approval schedule `0.0.11753418` (treasury → hot, 1 HBAR), agent + owner signatures → executed at creation | [0.0.11735398@1796513100.857395802](https://hashscan.io/testnet/transaction/0.0.11735398-1796513100-857395802) |
+| `saucerswap_v2_swap_exact_in` USDC → HBAR | [0.0.11735398@1796513107.850786572](https://hashscan.io/testnet/transaction/0.0.11735398-1796513107-850786572) |
+| `saucerswap_v2_swap_exact_in` SAUCE → HBAR | [0.0.11735398@1796513119.705111746](https://hashscan.io/testnet/transaction/0.0.11735398-1796513119-705111746) |
+| `saucerswap_v2_mint` pool-2 twin | [0.0.11735398@1796513127.717634720](https://hashscan.io/testnet/transaction/0.0.11735398-1796513127-717634720) |
+
+HCS receipt v2, sequence 25, policy **`COSIGN:AUTO`**. `npm run verify -- 25` at the commit that produced it
+(`904df8e`, prompt `33a4337c`) → **PASS, 28 checks**: transcript chain, tool Merkle root, prompt version, the
+session loop replayed offline from the recorded model responses, validation re-run, engine policy re-run,
+memory chain, the gate recomputed as `COSIGN:AUTO`, and all 4 transactions SUCCESS on the mirror node.
+
 ## 8. Setup and run
 
 **Requirements:** Node 24.23.0 (pinned in `.node-version`; the Hedera Agent Kit dependency needs ≥ 24.22.1),

@@ -285,6 +285,8 @@ function weekSection(db: DB): string[] {
   const out: string[] = [
     'Full-window LLM replays were cut for time (the replay process grows ≈ 0.15 GB per simulated day on this machine; research/17 budget). The LLM agent is run on single weeks instead: one development week inside VALIDATE and two HOLDOUT-2 weeks pre-registered on 2026-12-06 before any LLM run, each next to the engine-1.1 decider on the same week (same pot, data, triggers, ledger and costs). One week is ~1 independent observation: these tables show process and direction, not statistical significance.',
     '',
+    'Protocol: the prompt was tuned on DEV_WEEK only and frozen (config/frozen-agent-params.json) before the first HOLDOUT-2 LLM run; HOLDOUT-2 weeks then get several passes of that same frozen configuration (owner decision 2026-12-06) to measure run-to-run consistency — no change between passes. The engine-only weekly runs predate the last refreezes, which changed only LLM settings (session token limits, prompt), not the engine. Development model: NVIDIA Nemotron 3.5 Super on build.nvidia.com trial credits (cost reported as $0).',
+    '',
   ];
   for (const w of weeks) {
     const { engine, llm } = weekRuns(db, w.engine, w.prefix, w.suffix);
