@@ -20,7 +20,7 @@ import {
   worstRealizedWeek,
   type AgentReplayReport,
 } from '../../src/replay/run-agent.ts';
-import { agentResultsMarkdown } from '../../src/replay/agent-results-md.ts';
+import { agentResultsMarkdown, weekRuns } from '../../src/replay/agent-results-md.ts';
 import { HOLDOUT, HOLDOUT2, HOLDOUT2_MIN_DATA_TS, Holdout2Error, HoldoutError, TUNE, DEV_MIN_DATA_TS } from '../../src/replay/windows.ts';
 import { migrate } from '../../src/store/db.ts';
 import Database from 'better-sqlite3';
@@ -115,11 +115,46 @@ describe('runAgentReplay (engine decider, synthetic)', () => {
     expect(md).toMatch(/### TUNE\n\nNot run yet/);
     expect(md).toMatch(/## 4\. HOLDOUT-2[\s\S]*Not run yet/);
     expect(md).toMatch(/pending a key/);
-    expect(md).toMatch(/agent dev --window validate --sessions \d+ --yes/);
-    expect(md).toMatch(/agent holdout2 agent --holdout2/);
+    expect(md).toMatch(/scripts\/llm-probe\.ts --yes/);
+    expect(md).toMatch(/agent dev --window dev-week --yes/);
+    expect(md).toMatch(/agent holdout2 agent --holdout2 --week A/);
+    expect(md).toMatch(/## 5\. One-week windows[\s\S]*### DEV_WEEK 2026-11-18 → 2026-11-25[^\n]*\n\nNot run yet/);
+    expect(md).toMatch(/### HOLDOUT-2 week B 2026-05-10 → 2026-05-17/);
     expect(md).toMatch(/\| openai\/gpt-6-luna \| \d+ \| \$[\d.]+ \| \$[\d.]+ \|/);
     expect(md).toMatch(/claude-sonnet-5-5/);
     expect(md).toMatch(/does not reach back to March/);
+  });
+
+  it('AGENT_RESULTS.md §5: the engine and LLM runs of a week side by side; repeats and failed runs left out', () => {
+    const copy = (id: string, status: string, patch: (r: Record<string, unknown>) => void): void => {
+      const j = JSON.parse((h.db.prepare("SELECT report_json FROM runs WHERE id = 'agent-engine-synth'").get() as { report_json: string }).report_json) as Record<string, unknown>;
+      j.runId = id;
+      patch(j);
+      h.db.prepare(`INSERT INTO runs (id, mode, label, created_at, window_start, window_end, params_json, status, report_json) SELECT ?, mode, label, created_at, window_start, window_end, params_json, ?, ? FROM runs WHERE id = 'agent-engine-synth'`).run(id, status, JSON.stringify(j));
+    };
+    const llm = (r: Record<string, unknown>): void => {
+      r.decider = 'agent';
+      r.model = 'probe-model';
+      const s = r.strategies as Record<string, unknown>;
+      s.agent_llm = s.engine_policy_1_1;
+      (r.worstWeek as Record<string, unknown>).agent_llm = (r.worstWeek as Record<string, unknown>).engine_policy_1_1;
+      r.agentKey = 'agent_llm';
+    };
+    copy('agent-engine-dev_week', 'done', () => {});
+    copy('agent-dev-dev_week-probe-model', 'done', llm);
+    copy('agent-dev-dev_week-probe-model-r1', 'done', llm);
+    copy('agent-dev-dev_week-other-model', 'failed', llm);
+    const w = weekRuns(h.db, 'agent-engine-dev_week', 'agent-dev-dev_week-', '');
+    expect(w.engine?.runId).toBe('agent-engine-dev_week');
+    expect(w.llm.map((r) => r.runId)).toEqual(['agent-dev-dev_week-probe-model']);
+    const md = agentResultsMarkdown({ db: h.db, kappaFile: '/nonexistent/kappa.json', generatedAt: 'test' });
+    const sec = md.slice(md.indexOf('### DEV_WEEK'), md.indexOf('### HOLDOUT-2 week A'));
+    expect(sec).toMatch(/\| \*\*engine-1\.1\*\* \(decider `engine`\) \|/);
+    expect(sec).toMatch(/\| \*\*LLM agent\*\* `probe-model` \|[^\n]*sessions, \$0\.00 LLM/);
+    expect(sec).toMatch(/\| hold \(initial tokens\) \|/);
+    expect(sec).toMatch(/Run `agent-dev-dev_week-probe-model`/);
+    expect(sec).not.toMatch(/other-model|-r1/);
+    expect(md).toMatch(/\*\*Status:\*\* 2 completed LLM replay run/);
   });
 
   it('refuses to create the same run id twice; replace deletes every owned row first', async () => {

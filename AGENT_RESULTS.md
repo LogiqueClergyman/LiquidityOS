@@ -71,22 +71,69 @@ Not run yet (`npx tsx scripts/replay-agent.ts agent engine --window validate`).
 
 Runs: `holdout2-earn10-engine-only`, `holdout2-base-engine-only`; runtimes base 31 min, earn-1.0.0 17 min. The base agent holds pool 9 only (no incentives, no staking: its hold benchmark is the same initial tokens).
 
-## 5. LLM agent (decider `agent`)
+## 5. One-week windows: engine-1.1 vs the LLM agent on the same week
+
+Full-window LLM replays were cut for time (the replay process grows ≈ 0.15 GB per simulated day on this machine; research/17 budget). The LLM agent is run on single weeks instead: one development week inside VALIDATE and two HOLDOUT-2 weeks pre-registered on 2026-12-06 before any LLM run, each next to the engine-1.1 decider on the same week (same pot, data, triggers, ledger and costs). One week is ~1 independent observation: these tables show process and direction, not statistical significance.
+
+### DEV_WEEK 2026-11-18 → 2026-11-25 (inside VALIDATE; development, prompt fixes allowed)
+
+| Strategy | Excess vs hold $ | vs unmanaged $ | vs naive farmer $ | Fees $ | Incentives $ | Staking $ | Costs $ | Price effect $ | Moves | Worst realized week (budget 3%) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **engine-1.1** (decider `engine`) | -101.55 | +6.35 | -129.69 | 10.46 | 17.10 | 0.37 | 6.65 | -122.83 | 4 switches, 4 rule fires (4 re-centres, 0 exits) | -5.08% (−$101.55); 1 of 1 weeks beyond budget |
+| hold (initial tokens) | +0.00 | +107.90 | -28.14 | 0.00 | 0.00 | 0.00 | 0.00 | +0.00 | 0 re-centres | 0.00% ($0.00); 0 of 1 weeks beyond budget |
+| naive farmer pool 2 ±1% (25%) | +28.14 | +136.04 | +0.00 | 6.64 | 30.60 | 0.14 | 4.55 | -4.70 | 3 re-centres | 1.47% ($29.32); 0 of 1 weeks beyond budget |
+| unmanaged ±5% (D1 pot) | -107.90 | +0.00 | -136.04 | 8.27 | 0.00 | 0.00 | 0.00 | -116.17 | 0 re-centres | -5.39% (−$107.90); 1 of 1 weeks beyond budget |
+| static pool 2 ±1% (25%) | +33.37 | +141.27 | +5.23 | 6.50 | 28.30 | 0.14 | 1.18 | -0.39 | 0 re-centres | 1.73% ($34.56); 0 of 1 weeks beyond budget |
+
+- Run `agent-engine-dev_week` (7.0 d, 198 cycle rows, runtime 5 min): 35 sessions (HEARTBEAT 22, LARGE_MOVE 6, RULE_EXPIRING 2, SWITCH 2, MANDATE_DRIFT 1, OUT_OF_RANGE 1, RULE_EXPIRED 1); decisions HOLD 31, PROPOSE:executed 4; 4 standing-rule fires executed (4 re-centres, 0 exits), 0 blocked; co-sign required 4× (replay: assumed granted, counted).
+- Graded: 78 grades (day 1 + day 7). Mean regret vs best of {chosen, engine, HOLD}: day 1 $0.70, day 7 $6.16.
+- Forecast calibration of executed decisions (PIT of the realized excess in the simulated distribution): day 1 n=4, mean PIT 0.417, in [p05, p95] 100%; day 7 n=4, mean PIT 0.103, in [p05, p95] 50%, below p05 50%. Pooled day-7 realized / forecast: fees 0.236, incentives 0.222.
+
+### HOLDOUT-2 week A 2026-04-05 → 2026-04-12 (pre-registered; each configuration run once)
+
+| Strategy | Excess vs hold $ | vs unmanaged $ | vs naive farmer $ | Fees $ | Incentives $ | Staking $ | Costs $ | Price effect $ | Moves | Worst realized week (budget 3%) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **engine-1.1** (decider `engine`) | +35.84 | +11.66 | +2.34 | 4.69 | 33.04 | 0.17 | 2.60 | +0.54 | 2 switches, 1 rule fires (1 re-centres, 0 exits) | 1.86% ($37.15); 0 of 1 weeks beyond budget |
+| hold (initial tokens) | +0.00 | -24.18 | -33.49 | 0.00 | 0.00 | 0.00 | 0.00 | +0.00 | 0 re-centres | 0.00% ($0.00); 0 of 1 weeks beyond budget |
+| naive farmer pool 2 ±1% (25%) | +33.49 | +9.31 | +0.00 | 5.63 | 29.49 | 0.17 | 2.62 | +0.82 | 1 re-centres | 1.74% ($34.84); 0 of 1 weeks beyond budget |
+| unmanaged ±5% (D1 pot) | +24.18 | +0.00 | -9.31 | 25.28 | 0.00 | 0.00 | 0.00 | -1.10 | 0 re-centres | 1.21% ($24.18); 0 of 1 weeks beyond budget |
+| static pool 2 ±1% (25%) | +17.79 | -6.39 | -15.70 | 3.87 | 13.86 | 0.17 | 1.35 | +1.24 | 0 re-centres | 0.96% ($19.14); 0 of 1 weeks beyond budget |
+
+- Run `holdout2-engine-1.1-balanced-wA` (7.0 d, 177 cycle rows, runtime 6 min): 32 sessions (HEARTBEAT 24, LARGE_MOVE 3, SWITCH 2, RULE_EXPIRING 2, EPOCH_CHANGE 1, RULE_EXPIRED 1); decisions PROPOSE:executed 2, HOLD 30; 1 standing-rule fires executed (1 re-centres, 0 exits), 0 blocked; co-sign required 2× (replay: assumed granted, counted).
+- Graded: 66 grades (day 1 + day 7). Mean regret vs best of {chosen, engine, HOLD}: day 1 $0.11, day 7 $3.16.
+- Forecast calibration of executed decisions (PIT of the realized excess in the simulated distribution): day 1 n=2, mean PIT 0.456, in [p05, p95] 100%; day 7 n=2, mean PIT 0.026, in [p05, p95] 50%, below p05 50%. Pooled day-7 realized / forecast: fees 0.532, incentives 0.278.
+
+### HOLDOUT-2 week B 2026-05-10 → 2026-05-17 (pre-registered; each configuration run once)
+
+| Strategy | Excess vs hold $ | vs unmanaged $ | vs naive farmer $ | Fees $ | Incentives $ | Staking $ | Costs $ | Price effect $ | Moves | Worst realized week (budget 3%) |
+|---|---|---|---|---|---|---|---|---|---|---|
+| **engine-1.1** (decider `engine`) | +32.60 | +3.62 | +2.13 | 4.48 | 28.37 | 0.16 | 2.94 | +2.52 | 1 switches, 1 rule fires (1 re-centres, 0 exits) | 1.71% ($34.23); 0 of 1 weeks beyond budget |
+| hold (initial tokens) | +0.00 | -28.97 | -30.47 | 0.00 | 0.00 | 0.00 | 0.00 | +0.00 | 0 re-centres | 0.00% ($0.00); 0 of 1 weeks beyond budget |
+| naive farmer pool 2 ±1% (25%) | +30.47 | +1.49 | +0.00 | 4.72 | 26.11 | 0.17 | 2.72 | +2.19 | 1 re-centres | 1.59% ($31.86); 0 of 1 weeks beyond budget |
+| unmanaged ±5% (D1 pot) | +28.97 | +0.00 | -1.49 | 31.91 | 0.00 | 0.00 | 0.00 | -2.94 | 0 re-centres | 1.45% ($28.97); 0 of 1 weeks beyond budget |
+| static pool 2 ±1% (25%) | +5.20 | -23.78 | -25.27 | 0.56 | 4.62 | 0.16 | 1.39 | +1.24 | 0 re-centres | 0.33% ($6.59); 0 of 1 weeks beyond budget |
+
+- Run `holdout2-engine-1.1-balanced-wB` (7.0 d, 196 cycle rows, runtime 5 min): 30 sessions (HEARTBEAT 27, LARGE_MOVE 2, SWITCH 1, RULE_EXPIRING 1); decisions PROPOSE:executed 1, HOLD 29; 1 standing-rule fires executed (1 re-centres, 0 exits), 0 blocked; co-sign required 2× (replay: assumed granted, counted).
+- Graded: 62 grades (day 1 + day 7). Mean regret vs best of {chosen, engine, HOLD}: day 1 $0.02, day 7 $3.93.
+- Forecast calibration of executed decisions (PIT of the realized excess in the simulated distribution): day 1 n=1, mean PIT 1.000, in [p05, p95] 0%; day 7 n=1, mean PIT 0.000, in [p05, p95] 0%, below p05 100%. Pooled day-7 realized / forecast: fees 0.805, incentives 0.222.
+
+## 6. LLM agent (decider `agent`): commands and cost
 
 **Status: pending a key.** No LLM call was made. Every LLM command prints the estimated sessions and cost first, refuses without a configured provider (LLM_PROVIDER / key / base URL / model in `.env`, read through src/config/env.ts) and needs `--yes`. Budget: per replay day and per run on the LOOP clock (`AgentRunBudget`; defaults $5/replay day, $60/run; `--daily-cap`, `--cap`).
 
-Commands (in this order):
+Commands (in this order; one-week windows, at most one heavy process at a time, 4 GB RSS watchdog):
 
 ```sh
-# 1. development, cheap OpenAI-compatible model (e.g. openai/gpt-6-luna): a sample of VALIDATE sessions
-npx tsx scripts/replay-agent.ts agent dev --window validate --sessions 150 --yes
-# 2. stability noise floor: the same sample 3 times (flip rate on identical session snapshots)
-npx tsx scripts/replay-agent.ts agent repeat --k 3 --window validate --sessions 50 --yes
-# 3. whole VALIDATE window (cheap model), then the final runs on HOLDOUT-2 (once per model)
-npx tsx scripts/replay-agent.ts agent dev --window validate --yes
-npx tsx scripts/replay-agent.ts agent holdout2 agent --holdout2 --yes                       # cheap model
-LLM_PROVIDER=anthropic npx tsx scripts/replay-agent.ts agent holdout2 agent --holdout2 --model claude-sonnet-5-5 --yes   # Claude final
+# 0. provider check: one fixture session against the configured provider (no market data, no chain)
+npx tsx scripts/llm-probe.ts --yes
+# 1. development week, cheap OpenAI-compatible model (prompt fixes allowed here only)
+npx tsx scripts/replay-agent.ts agent dev --window dev-week --yes
+# 2. the pre-registered HOLDOUT-2 weeks, once per model (Claude final)
+LLM_PROVIDER=anthropic npx tsx scripts/replay-agent.ts agent holdout2 agent --holdout2 --week A --model claude-sonnet-5-5 --yes
+LLM_PROVIDER=anthropic npx tsx scripts/replay-agent.ts agent holdout2 agent --holdout2 --week B --model claude-sonnet-5-5 --yes
 ```
+
+Cut for time: full-window LLM replays (VALIDATE, HOLDOUT-2) and the repeat-noise runs (`agent repeat`); the harness supports them (`agent dev --window validate`, `agent repeat --k 3 --sessions 50`).
 
 Session counts: VALIDATE ≈ 155 (no engine-decider run: heartbeat floor 4/day + 25% × 30.875 d); HOLDOUT-2 ≈ 445 (no engine-decider run: heartbeat floor 4/day + 25% × 89 d). Per-session cost model of research/13 §6 (static prefix ≈ 6.4k tokens cached 1 h, briefing 1.1k, 5 requests, tool round 500 tokens, decision 600 output tokens; Sonnet thinking between tools ≈ 150 tokens/request; warm cache, replays back to back). Dev-model prices: openai/gpt-6-luna 0.1 / 0.5 / read 0.01 / write 0.125 USD per MTok (config/frozen-agent-params.json; override with LLM_PRICE_*).
 
@@ -104,7 +151,7 @@ Session counts: VALIDATE ≈ 155 (no engine-decider run: heartbeat floor 4/day +
 
 Heavy sessions (8 requests incl. a rejection) cost ≈ 1.8× typical; the per-run cap bounds a runaway. Dev-model decisions are process / cost evidence only, not evidence about Claude (research/13 §9). The headline metric for the LLM runs is the realized value of the agent's deviations from the engine choice (day 7, paired on the same path) with the repeat-noise floor.
 
-## 6. Notes and limits
+## 7. Notes and limits
 
 - REPLAY on one historical path per window; ≈ 8 independent weeks on DEV and ≈ 13 on HOLDOUT-2. Differences of a few dollars over a window are within week-to-week noise.
 - Pool-2 incentives (LARI) dominate earnings and depend on epoch weights known only at epoch start; the rate in force is assumed to persist over a decision horizon.

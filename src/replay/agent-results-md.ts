@@ -20,7 +20,7 @@ import { readReport } from './run.ts';
 import { readEarnReport } from './run-earn.ts';
 import { readAgentReport, worstRealizedWeek, type AgentReplayReport, type WorstWeek } from './run-agent.ts';
 import type { EarnNavPoint } from './metrics-earn.ts';
-import { DEV_MIN_DATA_TS, HOLDOUT, HOLDOUT2, HOLDOUT2_MIN_DATA_TS, HOLDOUT_MIN_DATA_TS, TUNE, VALIDATE, iso, windowDays } from './windows.ts';
+import { DEV_MIN_DATA_TS, DEV_WEEK, H2_WEEKS, HOLDOUT, HOLDOUT2, HOLDOUT2_MIN_DATA_TS, HOLDOUT_MIN_DATA_TS, TUNE, VALIDATE, iso, windowDays } from './windows.ts';
 
 export const AGENT_RESULTS_MD = resolve(ROOT, 'AGENT_RESULTS.md');
 export const KAPPA_FEE_JSON = resolve(ROOT, 'data', 'replay', 'kappa-fee.json');
@@ -215,27 +215,85 @@ function coverageSection(db: DB): string[] {
   return out;
 }
 
+/** One-week runs of a week window: the engine run (fixed id) and every LLM run on that week (id prefix), done only. */
+export function weekRuns(db: DB, engineRunId: string, llmPrefix: string, llmSuffix: string): { engine: AgentReplayReport | null; llm: AgentReplayReport[] } {
+  const engine = readAgentReport(db, engineRunId);
+  const ids = (db.prepare("SELECT id FROM runs WHERE status = 'done' AND id LIKE ? ORDER BY created_at").all(`${llmPrefix}%${llmSuffix}`) as Array<{ id: string }>).map((r) => r.id);
+  const llm = ids
+    .filter((id) => id.startsWith(llmPrefix) && id.endsWith(llmSuffix) && !/-r\d+$/.test(id.slice(0, id.length - llmSuffix.length)))
+    .map((id) => readAgentReport(db, id))
+    .filter((r): r is AgentReplayReport => r !== null && r.decider === 'agent');
+  return { engine: engine && engine.decider === 'engine' ? engine : null, llm };
+}
+
+const WEEK_BASELINES = ['hold', 'farmer_p2_w1', 'unmanaged_w5', 'static_p2_w1'];
+
+function weekSection(db: DB): string[] {
+  const weeks = [
+    { label: `DEV_WEEK ${DEV_WEEK.startIso.slice(0, 10)} → ${DEV_WEEK.endIso.slice(0, 10)} (inside VALIDATE; development, prompt fixes allowed)`, engine: 'agent-engine-dev_week', prefix: 'agent-dev-dev_week-', suffix: '' },
+    { label: `HOLDOUT-2 week A ${H2_WEEKS.A.startIso.slice(0, 10)} → ${H2_WEEKS.A.endIso.slice(0, 10)} (pre-registered; each configuration run once)`, engine: 'holdout2-engine-1.1-balanced-wA', prefix: 'holdout2-agent-', suffix: '-wA' },
+    { label: `HOLDOUT-2 week B ${H2_WEEKS.B.startIso.slice(0, 10)} → ${H2_WEEKS.B.endIso.slice(0, 10)} (pre-registered; each configuration run once)`, engine: 'holdout2-engine-1.1-balanced-wB', prefix: 'holdout2-agent-', suffix: '-wB' },
+  ];
+  const out: string[] = [
+    'Full-window LLM replays were cut for time (the replay process grows ≈ 0.15 GB per simulated day on this machine; research/17 budget). The LLM agent is run on single weeks instead: one development week inside VALIDATE and two HOLDOUT-2 weeks pre-registered on 2026-12-06 before any LLM run, each next to the engine-1.1 decider on the same week (same pot, data, triggers, ledger and costs). One week is ~1 independent observation: these tables show process and direction, not statistical significance.',
+    '',
+  ];
+  for (const w of weeks) {
+    const { engine, llm } = weekRuns(db, w.engine, w.prefix, w.suffix);
+    out.push(`### ${w.label}`, '');
+    if (!engine && llm.length === 0) {
+      out.push('Not run yet.', '');
+      continue;
+    }
+    const budgetPct = (engine ?? llm[0])?.riskBudget.worstWeekPctNav ?? RISK_BUDGETS.balanced.worstWeekPctNav;
+    const rows: Row[] = [];
+    const ref = engine ?? llm[0];
+    const farmer = ref?.strategies.farmer_p2_w1;
+    if (engine) rows.push({ ...agentRows(engine)[0]!, name: '**engine-1.1** (decider `engine`)' });
+    for (const r of llm) {
+      const m = r.strategies[r.agentKey];
+      if (!m) continue;
+      const p = r.process;
+      rows.push(earnRow(`**LLM agent** \`${r.model}\``, m, farmer, `${p.executedSessions} switches, ${p.ruleFires} rule fires; ${p.sessions} sessions, $${p.cost.usd.toFixed(2)} LLM`, r.worstWeek[r.agentKey] ?? null));
+    }
+    if (ref) {
+      for (const b of WEEK_BASELINES) {
+        const bm = ref.strategies[b];
+        if (bm) rows.push(earnRow(NAMES[b] ?? b, bm, farmer, ref.baselines[b] ? `${ref.baselines[b].recenters} re-centres` : '–', ref.worstWeek[b] ?? null));
+      }
+    }
+    out.push(...tableOf(rows, budgetPct), '');
+    for (const r of [...(engine ? [engine] : []), ...llm]) out.push(...processLines(r));
+    out.push('');
+  }
+  return out;
+}
+
 function llmSection(db: DB, i: AgentResultsInput): string[] {
   const vEst = sessionEstimate(db, db.prepare('SELECT 1 FROM runs WHERE id = ?').get(AGENT_RESULT_RUNS.validate) ? AGENT_RESULT_RUNS.validate : null, windowDays(VALIDATE));
   const hEst = sessionEstimate(db, db.prepare('SELECT 1 FROM runs WHERE id = ?').get(AGENT_RESULT_RUNS.h2Engine) ? AGENT_RESULT_RUNS.h2Engine : null, windowDays(HOLDOUT2));
   const sample = 150;
   const rows = (n: number) => agentCostTable(n).map((r) => `| ${r.model} | ${n} | $${r.perSessionUsd.toFixed(4)} | $${r.totalUsd.toFixed(2)} |`);
   void i;
+  const llmRuns = (db.prepare("SELECT COUNT(*) AS n FROM runs WHERE status = 'done' AND (id LIKE 'agent-dev-%' OR id LIKE 'holdout2-agent-%')").get() as { n: number }).n;
   return [
-    '**Status: pending a key.** No LLM call was made. Every LLM command prints the estimated sessions and cost first, refuses without a configured provider (LLM_PROVIDER / key / base URL / model in `.env`, read through src/config/env.ts) and needs `--yes`. Budget: per replay day and per run on the LOOP clock (`AgentRunBudget`; defaults $5/replay day, $60/run; `--daily-cap`, `--cap`).',
+    llmRuns > 0
+      ? `**Status:** ${llmRuns} completed LLM replay run(s); the one-week results are in §5. Every LLM command prints the estimated sessions and cost first, refuses without a configured provider and needs \`--yes\`. Budget: per replay day and per run on the LOOP clock (\`AgentRunBudget\`; defaults $5/replay day, $60/run; \`--daily-cap\`, \`--cap\`).`
+      : '**Status: pending a key.** No LLM call was made. Every LLM command prints the estimated sessions and cost first, refuses without a configured provider (LLM_PROVIDER / key / base URL / model in `.env`, read through src/config/env.ts) and needs `--yes`. Budget: per replay day and per run on the LOOP clock (`AgentRunBudget`; defaults $5/replay day, $60/run; `--daily-cap`, `--cap`).',
     '',
-    'Commands (in this order):',
+    'Commands (in this order; one-week windows, at most one heavy process at a time, 4 GB RSS watchdog):',
     '',
     '```sh',
-    '# 1. development, cheap OpenAI-compatible model (e.g. openai/gpt-6-luna): a sample of VALIDATE sessions',
-    `npx tsx scripts/replay-agent.ts agent dev --window validate --sessions ${sample} --yes`,
-    '# 2. stability noise floor: the same sample 3 times (flip rate on identical session snapshots)',
-    `npx tsx scripts/replay-agent.ts agent repeat --k 3 --window validate --sessions ${Math.round(sample / 3)} --yes`,
-    '# 3. whole VALIDATE window (cheap model), then the final runs on HOLDOUT-2 (once per model)',
-    'npx tsx scripts/replay-agent.ts agent dev --window validate --yes',
-    'npx tsx scripts/replay-agent.ts agent holdout2 agent --holdout2 --yes                       # cheap model',
-    'LLM_PROVIDER=anthropic npx tsx scripts/replay-agent.ts agent holdout2 agent --holdout2 --model claude-sonnet-5-5 --yes   # Claude final',
+    '# 0. provider check: one fixture session against the configured provider (no market data, no chain)',
+    'npx tsx scripts/llm-probe.ts --yes',
+    '# 1. development week, cheap OpenAI-compatible model (prompt fixes allowed here only)',
+    'npx tsx scripts/replay-agent.ts agent dev --window dev-week --yes',
+    '# 2. the pre-registered HOLDOUT-2 weeks, once per model (Claude final)',
+    'LLM_PROVIDER=anthropic npx tsx scripts/replay-agent.ts agent holdout2 agent --holdout2 --week A --model claude-sonnet-5-5 --yes',
+    'LLM_PROVIDER=anthropic npx tsx scripts/replay-agent.ts agent holdout2 agent --holdout2 --week B --model claude-sonnet-5-5 --yes',
     '```',
+    '',
+    `Cut for time: full-window LLM replays (VALIDATE, HOLDOUT-2) and the repeat-noise runs (\`agent repeat\`); the harness supports them (\`agent dev --window validate\`, \`agent repeat --k 3 --sessions ${Math.round(sample / 3)}\`).`,
     '',
     `Session counts: VALIDATE ≈ ${vEst.sessions} (${vEst.basis}); HOLDOUT-2 ≈ ${hEst.sessions} (${hEst.basis}). Per-session cost model of research/13 §6 (static prefix ≈ 6.4k tokens cached 1 h, briefing 1.1k, 5 requests, tool round 500 tokens, decision 600 output tokens; Sonnet thinking between tools ≈ 150 tokens/request; warm cache, replays back to back). Dev-model prices: ${DEV_MODEL_DEFAULT.model} ${DEV_MODEL_DEFAULT.price.inputPerMTok} / ${DEV_MODEL_DEFAULT.price.outputPerMTok} / read ${DEV_MODEL_DEFAULT.price.cacheReadPerMTok} / write ${DEV_MODEL_DEFAULT.price.cacheWritePerMTok} USD per MTok (config/frozen-agent-params.json; override with LLM_PRICE_*).`,
     '',
@@ -337,10 +395,13 @@ export function agentResultsMarkdown(i: AgentResultsInput): string {
     }
   }
 
-  L.push('## 5. LLM agent (decider `agent`)', '');
+  L.push('## 5. One-week windows: engine-1.1 vs the LLM agent on the same week', '');
+  L.push(...weekSection(db));
+
+  L.push('## 6. LLM agent (decider `agent`): commands and cost', '');
   L.push(...llmSection(db, i));
 
-  L.push('## 6. Notes and limits', '');
+  L.push('## 7. Notes and limits', '');
   L.push('- REPLAY on one historical path per window; ≈ 8 independent weeks on DEV and ≈ 13 on HOLDOUT-2. Differences of a few dollars over a window are within week-to-week noise.');
   L.push('- Pool-2 incentives (LARI) dominate earnings and depend on epoch weights known only at epoch start; the rate in force is assumed to persist over a decision horizon.');
   L.push('- Rule fires and session switches that need the owner co-sign (above the autonomy cap) are assumed granted at once in replay and counted.');
