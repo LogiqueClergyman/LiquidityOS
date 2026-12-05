@@ -28,6 +28,7 @@ export const LegZ = z.strictObject({
 
 export const TargetZ = z.strictObject({
   legs: z.array(LegZ).describe('≤ 3, one per pool; [] = exit all'),
+  idleUsdShare: z.number().nullable().describe('null = none; 0..1 = after the legs, one swap moves idle TOKEN_A/TOKEN_B so the pot TOKEN_B value share is as close to this as idle allows'),
 });
 
 export const RuleZ = z.strictObject({

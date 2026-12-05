@@ -290,8 +290,8 @@ export const MODEL_RULE = {
   expiresInH: 48,
 };
 
-export function modelTarget(frac = 0.25): { legs: Array<{ pool: string; widthPct: number | null; fracNav: number }> } {
-  return { legs: [{ pool: 'POOL_3', widthPct: 1.2, fracNav: frac }] };
+export function modelTarget(frac = 0.25): { legs: Array<{ pool: string; widthPct: number | null; fracNav: number }>; idleUsdShare: number | null } {
+  return { legs: [{ pool: 'POOL_3', widthPct: 1.2, fracNav: frac }], idleUsdShare: null };
 }
 
 export function proposeInput(frac: number, cites: string[], over: Record<string, unknown> = {}): Record<string, unknown> {

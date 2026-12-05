@@ -81,7 +81,7 @@ export function modelRule(expiresInH: number): Record<string, unknown> {
   };
 }
 
-export const modelTarget = (frac: number) => ({ legs: [{ pool: 'POOL_3', widthPct: 1.2, fracNav: frac }] });
+export const modelTarget = (frac: number) => ({ legs: [{ pool: 'POOL_3', widthPct: 1.2, fracNav: frac }], idleUsdShare: null });
 
 export const HOLD_SUBMIT = { decision: 'HOLD', target: null, rule: null, justification: 'nothing beats holding after costs', cites: ['B'], confidence: 'medium', memory: null };
 

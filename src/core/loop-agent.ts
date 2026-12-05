@@ -214,9 +214,11 @@ const POOL_ORDER: readonly PoolKey[] = ['v2:9', 'v1:160', 'v2:2', 'v1:156'];
 /** Human label of a decision (real keys; anonymized by the memory views): HOLD | RESERVE | `v2:2/W1.2/F25+v1:156/F25/R`. */
 export function specLabel(decision: 'HOLD' | 'PROPOSE', target: TargetSpec | null, rule: StandingRule | null): string {
   if (decision === 'HOLD' || !target) return 'HOLD';
-  if (target.legs.length === 0) return 'RESERVE';
+  const u = target.idleUsdShare;
+  const idle = u !== undefined && u !== null ? `~U${Math.round(u * 1000) / 10}` : '';
+  if (target.legs.length === 0) return `RESERVE${idle}`;
   const legs = [...target.legs].sort((a, b) => POOL_ORDER.indexOf(a.pool) - POOL_ORDER.indexOf(b.pool));
-  const body = legs.map((l) => `${l.pool}${l.widthPct === null ? '' : `/W${l.widthPct}`}/F${Math.round(l.fracNav * 1000) / 10}`).join('+');
+  const body = legs.map((l) => `${l.pool}${l.widthPct === null ? '' : `/W${l.widthPct}`}/F${Math.round(l.fracNav * 1000) / 10}`).join('+') + idle;
   return rule ? `${body}/${rule.kind === 'recentre' ? 'R' : 'S'}${rule.pool === legs[0]?.pool ? '' : `@${rule.pool}`}` : body;
 }
 

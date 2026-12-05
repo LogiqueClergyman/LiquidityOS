@@ -93,7 +93,9 @@ export function forcedHold(end: SessionEnd): AgentDecision {
 export function decisionForTranscript(d: AgentDecision): Record<string, unknown> {
   return {
     decision: d.decision,
-    target: d.target ? { legs: d.target.legs.map((l) => ({ pool: poolAlias(l.pool), widthPct: l.widthPct, fracNav: l.fracNav })) } : null,
+    target: d.target
+      ? { legs: d.target.legs.map((l) => ({ pool: poolAlias(l.pool), widthPct: l.widthPct, fracNav: l.fracNav })), ...(d.target.idleUsdShare !== undefined && d.target.idleUsdShare !== null ? { idleUsdShare: d.target.idleUsdShare } : {}) }
+      : null,
     rule: d.rule ? ruleForModel(d.rule) : null,
     justification: anonymizeString(d.justification),
     cites: d.cites,

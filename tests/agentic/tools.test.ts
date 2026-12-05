@@ -113,9 +113,18 @@ describe('parsing (aliases, sentinels, ranges)', () => {
     });
   });
 
+  it('evaluate_target: idleUsdShare passes through when set (0..1), is omitted when null, ARG_RANGE outside', () => {
+    const set = get('evaluate_target').parse({ target: { legs: [], idleUsdShare: 0.5 }, rule: null });
+    expect(set.ok && (set.value as { target: unknown }).target).toEqual({ legs: [], idleUsdShare: 0.5 });
+    const none = get('evaluate_target').parse({ target: { legs: [], idleUsdShare: null }, rule: null });
+    expect(none.ok && (none.value as { target: unknown }).target).toEqual({ legs: [] });
+    const bad = get('evaluate_target').parse({ target: { legs: [], idleUsdShare: 1.2 }, rule: null });
+    expect(!bad.ok && bad.err).toBe('ARG_RANGE');
+  });
+
   it('UNKNOWN_ALIAS for a pool that is not an alias (strict, exact)', () => {
     for (const pool of ['POOL_9', 'pool_3', 'v2:2']) {
-      const p = get('evaluate_target').parse({ target: { legs: [{ pool, widthPct: 1.2, fracNav: 0.2 }] }, rule: null });
+      const p = get('evaluate_target').parse({ target: { legs: [{ pool, widthPct: 1.2, fracNav: 0.2 }], idleUsdShare: null }, rule: null });
       expect(p.ok).toBe(false);
       if (!p.ok) {
         expect(p.err).toBe('UNKNOWN_ALIAS');
@@ -130,12 +139,12 @@ describe('parsing (aliases, sentinels, ranges)', () => {
     const ev = get('evaluate_target');
     const cases: Array<[unknown, string]> = [
       [{ target: modelTarget(0.9), rule: null }, 'ARG_RANGE'],
-      [{ target: { legs: [{ pool: 'POOL_2', widthPct: 1.2, fracNav: 0.2 }] }, rule: null }, 'ARG_RANGE'],
-      [{ target: { legs: [{ pool: 'POOL_3', widthPct: null, fracNav: 0.2 }] }, rule: null }, 'ARG_RANGE'],
-      [{ target: { legs: [{ pool: 'POOL_3', widthPct: 1.2, fracNav: 0.2 }, { pool: 'POOL_3', widthPct: 2.4, fracNav: 0.1 }] }, rule: null }, 'ARG_RANGE'],
+      [{ target: { legs: [{ pool: 'POOL_2', widthPct: 1.2, fracNav: 0.2 }], idleUsdShare: null }, rule: null }, 'ARG_RANGE'],
+      [{ target: { legs: [{ pool: 'POOL_3', widthPct: null, fracNav: 0.2 }], idleUsdShare: null }, rule: null }, 'ARG_RANGE'],
+      [{ target: { legs: [{ pool: 'POOL_3', widthPct: 1.2, fracNav: 0.2 }, { pool: 'POOL_3', widthPct: 2.4, fracNav: 0.1 }], idleUsdShare: null }, rule: null }, 'ARG_RANGE'],
       [{ target: modelTarget(0.2), rule: { ...MODEL_RULE, expiresInH: 100 } }, 'ARG_RANGE'],
       [{ target: modelTarget(0.2), rule: { ...MODEL_RULE, pool: 'POOL_1' } }, 'ARG_RANGE'], // rule pool not a leg
-      [{ target: { legs: [{ pool: 'POOL_3', widthPct: 1.3, fracNav: 0.2 }] }, rule: null }, 'ARGS_SCHEMA'], // not a tick width
+      [{ target: { legs: [{ pool: 'POOL_3', widthPct: 1.3, fracNav: 0.2 }], idleUsdShare: null }, rule: null }, 'ARGS_SCHEMA'], // not a tick width
       [{ target: modelTarget(0.2) }, 'ARGS_SCHEMA'], // missing rule (required, nullable)
       [{ target: modelTarget(0.2), rule: null, extra: 1 }, 'ARGS_SCHEMA'],
     ];
@@ -308,7 +317,7 @@ describe('Hedera Agent Kit plugin (liquidityos-agent)', () => {
   it('runs calls through the kit runner with byte-identical envelopes to the direct runner', async () => {
     const script: ToolCallRequest[] = [
       call('evaluate_target', { target: modelTarget(0.25), rule: MODEL_RULE }),
-      call('evaluate_target', { target: { legs: [{ pool: 'POOL_9', widthPct: 1.2, fracNav: 0.2 }] }, rule: null }),
+      call('evaluate_target', { target: { legs: [{ pool: 'POOL_9', widthPct: 1.2, fracNav: 0.2 }], idleUsdShare: null }, rule: null }),
       call('quick_check', { pool: 'POOL_3', widthPct: 1.2, fracNav: 0.45 }),
       call('simulate_policy', { horizonDays: 7, variants: [{ target: modelTarget(0.25), rule: MODEL_RULE }], scenario: { incentiveMultAfterEpoch: 1, rVolMult: 1, sVolMult: 1, crowdingMult: 1 } }),
       call('mem_notes', { kind: 'ANY', status: 'SUPPORTED', tag: 'ANY', text: '', limit: 0 }),

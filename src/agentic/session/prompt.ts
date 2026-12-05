@@ -32,7 +32,7 @@ Mandate (HOLD is exempt): the TOKEN_B value share stays within target ± band; t
 </mandate_and_risk>
 
 <target_semantics>
-A target lists the legs wanted after execution. Pools not listed are exited; legs [] exits everything to idle. A listed concentrated leg whose current position already has the same band and size (±2%) is kept untouched. Tokens come from idle balances and exited positions with the minimal swaps; leftovers stay idle.
+A target lists the legs wanted after execution. Pools not listed are exited; legs [] exits everything to idle. A listed concentrated leg whose current position already has the same band and size (±2%) is kept untouched. Tokens come from idle balances and exited positions with the minimal swaps; leftovers stay idle. idleUsdShare (null = none) adds one swap of idle TOKEN_A/TOKEN_B toward that TOKEN_B value share of the whole pot; it is the only way to move the TOKEN_B share back inside the mandate band, since legs alone leave idle tokens as they are.
 A standing rule manages one concentrated leg of the accepted target between sessions on a 5-minute grid: kind "recentre" re-centres a band of widthPct when out of range (only after delaySec out of range, only when beyond the band by thresholdPct, checked every checkSec, at most maxFiresPer24h); kind "static" never re-centres. Optional exits (0 = off): incentive rate below exitIfIncentiveBelowUsdPerDay, running excess below −stopLossPctNav. minIncentiveUsdPerDay pauses re-centring while the incentive is lower (0 = off). The rule expires after expiresInH (6–72). Every fire is validated and recorded.
 </target_semantics>
 

@@ -38,6 +38,29 @@ describe('buildTarget', () => {
     expect(navUsd(r.state, S, R)).toBeCloseTo(nav0 - r.costUsd, 6);
   });
 
+  it('idleUsdShare: one idle swap moves an out-of-mandate pot back toward the USD share; absent/null = unchanged', () => {
+    // 35% USD, all idle (the DEV_WEEK case: legs alone cannot move the share)
+    const pot = emptyPot(market.ts, { USDC: 700, HBAR: 1300 / S });
+    const m = { usdTarget: 0.5, usdBand: 0.1, sauceCap: 0.25 };
+    expect(mandateCheck(pot, S, R, m).usdShare).toBeCloseTo(0.35, 6);
+    const plain = ok(buildTarget(pot, { legs: [] }, market));
+    expect(mandateCheck(plain.state, S, R, m).usdShare).toBeCloseTo(0.35, 6);
+    expect(ok(buildTarget(pot, { legs: [], idleUsdShare: null }, market)).state).toEqual(plain.state);
+    const fixed = ok(buildTarget(pot, { legs: [], idleUsdShare: 0.5 }, market));
+    const u = mandateCheck(fixed.state, S, R, m);
+    expect(u.ok).toBe(true);
+    expect(u.usdShare).toBeGreaterThan(0.49);
+    expect(u.usdShare).toBeLessThan(0.51);
+    expect(fixed.items.filter((i) => i.label.startsWith('idle rebalance swap toward USD share 50% ($300.00 HBAR→USDC)'))).toHaveLength(1);
+    expect(navUsd(fixed.state, S, R)).toBeCloseTo(navUsd(pot, S, R) - fixed.costUsd, 6);
+    // with a leg: the leg is funded first, the rebalance uses what stays idle (and the other direction works)
+    const usdHeavy = emptyPot(market.ts, { USDC: 1600, HBAR: 400 / S });
+    const withLeg = ok(buildTarget(usdHeavy, { legs: [{ pool: 'v2:9', widthPct: 4.8, fracNav: 0.3 }], idleUsdShare: 0.5 }, market));
+    expect(withLeg.items.some((i) => i.label.includes('USDC→HBAR'))).toBe(true);
+    expect(mandateCheck(withLeg.state, S, R, m).ok).toBe(true);
+    expect(buildTarget(pot, { legs: [], idleUsdShare: 1.5 }, market)).toMatchObject({ ok: false, code: 'NOT_REALIZABLE' });
+  });
+
   it('cost parity with the base transitionCost for an equivalent pool-9 move (incl. the rebalancing swap)', () => {
     const pot = emptyPot(market.ts, { USDC: 2000 });
     const r = ok(buildTarget(pot, { legs: [{ pool: 'v2:9', widthPct: 4.8, fracNav: 0.5 }] }, market));

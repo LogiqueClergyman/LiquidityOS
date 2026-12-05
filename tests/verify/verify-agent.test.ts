@@ -226,7 +226,7 @@ describe('verify agent mode: scripted LLM sessions (loop replay)', () => {
     const st = db.prepare(`SELECT idx, args_json FROM session_steps WHERE session_id = ? AND kind = 'model' AND args_json IS NOT NULL ORDER BY idx LIMIT 1`).get(sid) as { idx: number; args_json: string };
     const a = JSON.parse(st.args_json);
     const tu = a.content.find((b: { type: string }) => b.type === 'tool_use');
-    tu.input = { ...tu.input, target: { legs: [{ pool: 'POOL_3', widthPct: 2.4, fracNav: 0.1 }] } };
+    tu.input = { ...tu.input, target: { legs: [{ pool: 'POOL_3', widthPct: 2.4, fracNav: 0.1 }], idleUsdShare: null } };
     a.raw = a.content;
     db.prepare('UPDATE session_steps SET args_json = ? WHERE session_id = ? AND idx = ?').run(jcs(a), sid, st.idx);
     const rep = await verifyCycle(deps(db), s1.id);

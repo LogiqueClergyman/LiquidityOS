@@ -123,6 +123,8 @@ export function specProblems(spec: TargetSpec): string[] {
       out.push(`${leg.pool}: V1 legs take widthPct null`);
     }
   }
+  const u = spec.idleUsdShare;
+  if (u !== undefined && u !== null && !(typeof u === 'number' && Number.isFinite(u) && u >= 0 && u <= 1)) out.push('idleUsdShare must be null or in [0, 1]');
   return out;
 }
 
@@ -296,6 +298,31 @@ export function buildTargetWith(costs: EarnCostModel, pot: PortfolioState, spec:
   bal.HBAR = Math.max(0, bal.HBAR);
   bal.USDC = Math.max(0, bal.USDC);
   if (bal.SAUCE < 0) bal.SAUCE = 0;
+
+  // Optional idle rebalance (spec.idleUsdShare): ONE pool-9 swap of idle HBAR ↔ USDC toward that USD value share of
+  // the whole pot (positions + idle + accrued at mid), limited by the idle balances. Not used by the engine menu.
+  const wantU = spec.idleUsdShare;
+  if (wantU !== undefined && wantU !== null) {
+    const held: AssetAmounts = { ...pot.accrued };
+    addTo(held, bal);
+    for (const p of positions) addTo(held, newPosAmounts(p, market));
+    const navAll = valueUsd(held, S, R);
+    if (navAll > 0) {
+      const delta = (wantU - held.USDC / navAll) * navAll; // > 0: sell HBAR for USDC
+      const amt = delta > 0 ? Math.min(delta, bal.HBAR * S) : Math.min(-delta, bal.USDC);
+      if (amt > MIN_SWAP_USD) {
+        const sellHbar = delta > 0;
+        items.push({ label: `idle rebalance swap toward USD share ${(wantU * 100).toFixed(0)}% ($${amt.toFixed(2)} ${sellHbar ? 'HBAR→USDC' : 'USDC→HBAR'})`, hbar: costs.base.hbar.swap, usd: costs.base.hbar.swap * hbarUsd + swapFeeAndImpactUsd(amt, costs.base) });
+        if (sellHbar) {
+          bal.HBAR -= amt / S;
+          bal.USDC += amt;
+        } else {
+          bal.USDC -= amt;
+          bal.HBAR += amt / S;
+        }
+      }
+    }
+  }
 
   // Pay every cost from idle USDC first, then idle HBAR at S.
   const costUsd = items.reduce((a, it) => a + it.usd, 0);

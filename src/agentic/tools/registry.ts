@@ -131,7 +131,9 @@ export function toTarget(t: z.infer<typeof TargetZ>, path = 'target'): Conv<Targ
     if (!isV2 && leg.widthPct !== null) return fail('ARG_RANGE', `${path}.legs[${i}].widthPct must be null for ${leg.pool} (full-range pool)`);
     legs.push({ pool, widthPct: leg.widthPct as WidthPct | null, fracNav: leg.fracNav });
   }
-  return { ok: true, value: { legs } };
+  const u = t.idleUsdShare;
+  if (u !== null && u !== undefined && (!finite(u) || u < 0 || u > 1)) return fail('ARG_RANGE', `${path}.idleUsdShare must be null or in [0, 1]`);
+  return { ok: true, value: u === null || u === undefined ? { legs } : { legs, idleUsdShare: u } };
 }
 
 const offToNull = (x: number): number | null => (x === 0 ? null : x);

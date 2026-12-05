@@ -70,6 +70,13 @@ export interface TargetLeg {
  */
 export interface TargetSpec {
   legs: TargetLeg[];
+  /**
+   * Optional idle rebalance (absent / null = none, the default and the engine menu's form): after the legs, ONE pool-9
+   * swap of idle HBAR ↔ USDC moves the pot's USD value share as close to this value (0..1) as idle balances allow.
+   * The only way to restore the USD share when prices push the pot out of the mandate (legs alone leave idle tokens
+   * as they are).
+   */
+  idleUsdShare?: number | null;
 }
 
 export type RuleKind = 'static' | 'recentre';
