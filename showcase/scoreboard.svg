@@ -1,0 +1,68 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="602" viewBox="0 0 1100 602" role="img" aria-label="risk and value scoreboard" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+<rect x="0.5" y="0.5" width="1099" height="601" rx="14" fill="#ffffff" stroke="#e6e9ee"/>
+<text x="24.0" y="36.0" font-size="18" font-weight="700" fill="#1f2933" text-anchor="start">Risk first: the largest drop vs holding during the week, then the value added</text>
+<text x="24.0" y="58.0" font-size="13" font-weight="400" fill="#6b7785" text-anchor="start">Same pot, same data, same costs. Agent bars = mean over passes, whiskers = range. Weekly risk budget: 3% of the pot.</text>
+<text x="385.0" y="92.0" font-size="12" font-weight="700" fill="#6b7785" text-anchor="middle">Largest drop vs holding (% of the pot)</text>
+<text x="875.0" y="92.0" font-size="12" font-weight="700" fill="#6b7785" text-anchor="middle">Value vs holding over the week ($)</text>
+<text x="24.0" y="126.0" font-size="14" font-weight="700" fill="#1f2933" text-anchor="start">Held-out week A · held out</text>
+<text x="198.0" y="153.0" font-size="13" font-weight="700" fill="#1f2933" text-anchor="end">LLM agent</text>
+<text x="198.0" y="183.0" font-size="13" font-weight="400" fill="#1f2933" text-anchor="end">engine only</text>
+<rect x="210" y="172" width="1.8" height="16" rx="4" fill="#94a3b8" opacity="0.75"/>
+<text x="217.8" y="184.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">0.0%</text>
+<rect x="875.0" y="172" width="53.4" height="16" rx="4" fill="#94a3b8" opacity="0.75"/>
+<text x="934.4" y="184.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">+$36</text>
+<text x="198.0" y="213.0" font-size="13" font-weight="400" fill="#1f2933" text-anchor="end">naive farmer</text>
+<rect x="210" y="202" width="1.5" height="16" rx="4" fill="#f59e0b" opacity="0.75"/>
+<text x="216.0" y="214.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">0.0%</text>
+<rect x="875.0" y="202" width="49.9" height="16" rx="4" fill="#f59e0b" opacity="0.75"/>
+<text x="930.9" y="214.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">+$33</text>
+<text x="198.0" y="243.0" font-size="13" font-weight="400" fill="#1f2933" text-anchor="end">unmanaged LP</text>
+<rect x="210" y="232" width="124.9" height="16" rx="4" fill="#ef4444" opacity="0.75"/>
+<text x="340.9" y="244.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">2.7%</text>
+<rect x="875.0" y="232" width="36.1" height="16" rx="4" fill="#ef4444" opacity="0.75"/>
+<text x="917.1" y="244.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">+$24</text>
+<line x1="349.8" x2="349.8" y1="134" y2="258" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="353.8" y="132.0" font-size="11" font-weight="400" fill="#dc2626" text-anchor="start">risk budget 3%</text>
+<line x1="875.0" x2="875.0" y1="134" y2="258" stroke="#9aa4b1"/>
+<text x="24.0" y="280.0" font-size="14" font-weight="700" fill="#1f2933" text-anchor="start">Held-out week B · held out</text>
+<text x="198.0" y="307.0" font-size="13" font-weight="700" fill="#1f2933" text-anchor="end">LLM agent</text>
+<text x="198.0" y="337.0" font-size="13" font-weight="400" fill="#1f2933" text-anchor="end">engine only</text>
+<rect x="210" y="326" width="3.3" height="16" rx="4" fill="#94a3b8" opacity="0.75"/>
+<text x="219.3" y="338.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">0.1%</text>
+<rect x="875.0" y="326" width="48.6" height="16" rx="4" fill="#94a3b8" opacity="0.75"/>
+<text x="929.6" y="338.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">+$33</text>
+<text x="198.0" y="367.0" font-size="13" font-weight="400" fill="#1f2933" text-anchor="end">naive farmer</text>
+<rect x="210" y="356" width="1.5" height="16" rx="4" fill="#f59e0b" opacity="0.75"/>
+<text x="216.0" y="368.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">0.0%</text>
+<rect x="875.0" y="356" width="45.4" height="16" rx="4" fill="#f59e0b" opacity="0.75"/>
+<text x="926.4" y="368.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">+$30</text>
+<text x="198.0" y="397.0" font-size="13" font-weight="400" fill="#1f2933" text-anchor="end">unmanaged LP</text>
+<rect x="210" y="386" width="82.1" height="16" rx="4" fill="#ef4444" opacity="0.75"/>
+<text x="298.1" y="398.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">1.8%</text>
+<rect x="875.0" y="386" width="43.2" height="16" rx="4" fill="#ef4444" opacity="0.75"/>
+<text x="924.2" y="398.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">+$29</text>
+<line x1="349.8" x2="349.8" y1="288" y2="412" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="353.8" y="286.0" font-size="11" font-weight="400" fill="#dc2626" text-anchor="start">risk budget 3%</text>
+<line x1="875.0" x2="875.0" y1="288" y2="412" stroke="#9aa4b1"/>
+<text x="24.0" y="434.0" font-size="14" font-weight="700" fill="#1f2933" text-anchor="start">Development week</text>
+<text x="198.0" y="461.0" font-size="13" font-weight="700" fill="#1f2933" text-anchor="end">LLM agent</text>
+<text x="198.0" y="491.0" font-size="13" font-weight="400" fill="#1f2933" text-anchor="end">engine only</text>
+<rect x="210" y="480" width="316.4" height="16" rx="4" fill="#94a3b8" opacity="0.75"/>
+<text x="532.4" y="492.0" font-size="12" font-weight="700" fill="#dc2626" text-anchor="start">6.8%  over budget</text>
+<rect x="723.6" y="480" width="151.4" height="16" rx="4" fill="#94a3b8" opacity="0.75"/>
+<text x="717.6" y="492.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="end">−$102</text>
+<text x="198.0" y="521.0" font-size="13" font-weight="400" fill="#1f2933" text-anchor="end">naive farmer</text>
+<rect x="210" y="510" width="1.5" height="16" rx="4" fill="#f59e0b" opacity="0.75"/>
+<text x="216.0" y="522.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">0.0%</text>
+<rect x="875.0" y="510" width="42.0" height="16" rx="4" fill="#f59e0b" opacity="0.75"/>
+<text x="923.0" y="522.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="start">+$28</text>
+<text x="198.0" y="551.0" font-size="13" font-weight="400" fill="#1f2933" text-anchor="end">unmanaged LP</text>
+<rect x="210" y="540" width="318.2" height="16" rx="4" fill="#ef4444" opacity="0.75"/>
+<text x="534.2" y="552.0" font-size="12" font-weight="700" fill="#dc2626" text-anchor="start">6.8%  over budget</text>
+<rect x="714.1" y="540" width="160.9" height="16" rx="4" fill="#ef4444" opacity="0.75"/>
+<text x="708.1" y="552.0" font-size="12" font-weight="400" fill="#1f2933" text-anchor="end">−$108</text>
+<line x1="349.8" x2="349.8" y1="442" y2="566" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="353.8" y="440.0" font-size="11" font-weight="400" fill="#dc2626" text-anchor="start">risk budget 3%</text>
+<line x1="875.0" x2="875.0" y1="442" y2="566" stroke="#9aa4b1"/>
+<text x="24.0" y="588.0" font-size="11" font-weight="400" fill="#6b7785" text-anchor="start">REPLAY on historical Hedera mainnet data (SaucerSwap). Not profit, not a forecast. Farmer drop from daily values (others hourly).</text>
+</svg>
