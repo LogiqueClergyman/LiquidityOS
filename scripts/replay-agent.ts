@@ -118,7 +118,7 @@ function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9.]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
-const BOOL_FLAGS = new Set(['yes', 'holdout2', 'force-rerun', 'replace', 'write', 'no-baselines', 'no-parallel-param']);
+const BOOL_FLAGS = new Set(['yes', 'holdout2', 'force-rerun', 'replace', 'write', 'no-baselines', 'no-parallel-param', 'no-regen']);
 
 export function parseArgs(argv: readonly string[]): { cmd: string; pos: string[]; flags: Flags } {
   const [cmd = 'help', ...rest] = argv;
@@ -873,8 +873,11 @@ export async function runAgentCli(argv: readonly string[], deps: AgentCliDeps = 
   const out = deps.out ?? ((s: string) => console.log(s));
   const err = deps.err ?? ((s: string) => console.error(s));
   let dbc: DB | null = null;
-  const c: Ctx = { out, err, deps, db: () => (dbc ??= (deps.db ?? openReplayDb)()) };
   const { cmd, pos, flags } = parseArgs(argv);
+  // --no-regen: skip the AGENT_RESULTS.md rewrite at the end of a run (it peaks at several GB; regenerate once with
+  // `agent results` after parallel runs).
+  const runDeps: AgentCliDeps = flags.has('no-regen') ? { ...deps, noResults: true } : deps;
+  const c: Ctx = { out, err, deps: runDeps, db: () => (dbc ??= (deps.db ?? openReplayDb)()) };
   const sub = pos[0] ?? '';
   if (cmd === 'report') return cmdReport(pos, c);
   if (cmd === 'holdout2') {
