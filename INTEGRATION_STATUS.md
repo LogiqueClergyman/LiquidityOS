@@ -60,6 +60,24 @@ Findings confirmed on-chain:
 | Owner co-signs with `ScheduleSign` (owner key from `.env.owner` only) → schedule executes | PASS | [ScheduleSign tx](https://hashscan.io/testnet/transaction/0.0.11725477-1796424183-361162390) |
 | Inner transfer executed (consensus 1796424188.676841105) | SUCCESS | — |
 
+## D1 managed-position setup (human) (`npx tsx scripts/setup-position.ts`) — 2026-12-05, PASS
+
+Labeled **human** setup action (PRD D1), **not an agent decision**: it gives the testnet rail a realistic
+starting LP state, a ±5% V2 position centered on the testnet V2 price (≈ 1.9694 USDC/HBAR before the swap).
+Evidence rows: `data/evidence.jsonl`, step `d1_setup_human`, decisionId `d1-setup-human-1796435743940`.
+
+| Step | Result | Gas used | Fee (HBAR) | Evidence |
+|---|---|---|---|---|
+| USDC allowance → V2 SwapRouter `0.0.1414040` (73.1111 USDC, exact amount) | SUCCESS | — | 1.1345 | [tx](https://hashscan.io/testnet/transaction/0.0.11735398-1796435742-240183816) |
+| V2 swap 73.1111 USDC → HBAR (QuoterV2 quote 36.8679 HBAR, minOut 36.4992 = quote − 100 bps) | SUCCESS | 945,329 | 1.8245 | [tx](https://hashscan.io/testnet/transaction/0.0.11735398-1796435742-874515890) |
+| USDC allowance → position manager `0.0.1308184` (300.539106 USDC, exact amount) | SUCCESS | — | 1.1345 | [tx](https://hashscan.io/testnet/transaction/0.0.11735398-1796435752-225315409) |
+| V2 mint: NFT serial **#523**, ticks **[38760, 39840]** (pool tick 39198), 300.539106 USDC + 103.87136785 HBAR, L = 67,542,481,846 | SUCCESS | 795,276 | 1.5349 | [tx](https://hashscan.io/testnet/transaction/0.0.11735398-1796435755-782291620) |
+
+Result: the hot account holds V2 LP NFT **#523**, ticks [38760, 39840] (≈ 1.8615–2.0738 USDC/HBAR).
+Hot balance before ≈ 132.91 HBAR + 373.65 USDC (mirror balance snapshot 2026-12-05T01:43:32Z); after
+≈ **59.14 HBAR, 0 USDC** (mirror account balance at the mint's consensus timestamp 1796435762.968834820,
+2026-12-05T01:56:02Z). Charged network fees for the four transactions: 5.6284 HBAR.
+
 ## Pending
 
 | Item | Status |
