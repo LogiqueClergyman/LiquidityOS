@@ -458,8 +458,19 @@ through the SDK directly with native structured output.
   2026-12-05), so rail PnL is economically meaningless. The rail is sized by available testnet funds.
 - **Book costs are modeled:** measured testnet gas and HTS fees valued at the Chainlink price (at the pool
   price in replay, which has no oracle history), plus the pool-9 swap fee and a linear impact model (2 bp per $1k).
-- **Own liquidity impact is ignored.** The book is about 0.07% of pool-9 TVL; its fee share still uses
-  ℓ/(L+ℓ) per swap, but its own effect on the pool price is not modeled.
+- **The book is a price taker.** Neither the paper book nor the testnet rail touches the mainnet pool, so the
+  book assumes the real price path would have been the same had its position existed. What is modeled: the fee
+  share ℓ/(L+ℓ) on every real swap with our own liquidity in the denominator (we never claim fees that went to
+  others), and the fee plus estimated price impact of our own rebalancing swaps, charged as a cost. Adding or
+  removing liquidity at the current price does not move the price; only swaps do. What is not modeled: a
+  deeper pool would have damped other traders' price impact, other LPs might have reacted to us, and real
+  mainnet slippage or failures. Size of the effect, measured on pool-9 swaps over the 30 days to 2026-12-04: a
+  $2,000 ±5% position is about 0.5% of the pool's active liquidity at the price (median), and up to about
+  2.5–3.6% at the thinnest 10% of moments (±10%: 0.25%, up to 1.3%). Arbitrage ties pool 9 to outside markets,
+  so the extra depth mainly changes how much arbitrage volume is needed, not where the price goes. The
+  approximation holds at this size; at roughly 100× the book it would not, and the engine would need an
+  own-impact model or real execution. The testnet rail cannot close this gap: its pool does react to our
+  transactions, but it is a different market and never a decision input (D2).
 - **Range exits are graded on 5-minute closes,** so brief intra-candle excursions are missed.
 - **The LLM decision step is pending an `ANTHROPIC_API_KEY`.** Live and replay currently run the engine-only
   stub; the TEST `--llm` run and the D8 model A/B have not run.

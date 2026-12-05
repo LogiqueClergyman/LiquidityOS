@@ -415,7 +415,7 @@ export function resultsMarkdown(i: ResultsInput): string {
   L.push('');
   L.push('## Caveats');
   L.push('');
-  L.push('- Fees are computed per real swap with the active liquidity at that swap plus our own; the book is ~0.07% of pool TVL and its own price impact on the pool is ignored. Collected HBAR fees are revalued at the mark price.');
+  L.push('- Fees are computed per real swap with the active liquidity at that swap plus our own; the book is a price taker: a $2,000 ±5% position is about 0.5% of pool 9\'s active liquidity at the price (median; up to ~3.6% at the thinnest moments), and its effect on the price path (a slightly deeper pool damping other traders\' impact) is not modeled. Its own rebalancing swaps pay fee + estimated impact as a cost. Collected HBAR fees are revalued at the mark price.');
   L.push('- Costs: testnet-measured gas/HTS fees valued at the pool price (no oracle series in history), 0.15% swap fee and a linear 2 bp per $1k impact model.');
   L.push('- One 30.9-day TEST window is a single market path: a few large moves dominate the result, and the TUNE-selected parameters are weakly identified (see the top-5 spread). Treat the TEST table as evidence about behaviour, not as an expected return.');
   L.push('');

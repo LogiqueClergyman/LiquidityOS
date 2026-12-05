@@ -2,7 +2,7 @@
 
 > **REPLAY.** Every number below is simulated by running the same agent loop that runs live on historical **mainnet** data (SaucerSwap V2 pool 9, V1 pool 160), deciding only on information available at each step, with the same fee accrual (per real swap) and cost rules as the paper book. It is a paper result for a $2,000 book in USD — **not profit**, and not a prediction of future results.
 
-Generated 2026-12-05T02:36:58Z by `npx tsx scripts/replay.ts` (tune → test → baselines → report).
+Generated 2026-12-05T06:45:00Z by `npx tsx scripts/replay.ts` (tune → test → baselines → report).
 
 ## Windows
 
@@ -12,7 +12,7 @@ Generated 2026-12-05T02:36:58Z by `npx tsx scripts/replay.ts` (tune → test →
 | TUNE | 8–60 | 2026-09-12T00:00:00Z | 2026-11-04T00:00:00Z | engine-only grid search (24 combos), fee-calibration scalar |
 | TEST | 61–90.9 | 2026-11-04T00:00:00Z | 2026-12-04T21:00:00Z | frozen parameters, out of sample: engine-only run (done) and full agent with the LLM (pending API key) |
 
-History cache: 26,225 pool-9 and 26,224 pool-160 5-minute candles, 478,318 pool-9 Swap events (2026-09-05 → 2026-12-04). Hourly decision cycles, 5-minute out-of-range checks (early cycle when the book leaves its range), 24 h grading horizon. Every strategy starts with the same $2,000 at the window's first price; "hold" = the start position's token amounts held.
+History cache: 26,288 pool-9 and 26,288 pool-160 5-minute candles, 482,232 pool-9 Swap events (2026-09-05 → 2026-12-04). Hourly decision cycles, 5-minute out-of-range checks (early cycle when the book leaves its range), 24 h grading horizon. Every strategy starts with the same $2,000 at the window's first price; "hold" = the start position's token amounts held.
 
 ## Frozen parameters and how they were chosen
 
@@ -132,7 +132,7 @@ If the forecasts were calibrated, about 90% of outcomes would fall inside p05–
 
 ## Caveats
 
-- Fees are computed per real swap with the active liquidity at that swap plus our own; the book is ~0.07% of pool TVL and its own price impact on the pool is ignored. Collected HBAR fees are revalued at the mark price.
+- Fees are computed per real swap with the active liquidity at that swap plus our own; the book is a price taker: a $2,000 ±5% position is about 0.5% of pool 9's active liquidity at the price (median; up to ~3.6% at the thinnest moments), and its effect on the price path (a slightly deeper pool damping other traders' impact) is not modeled. Its own rebalancing swaps pay fee + estimated impact as a cost. Collected HBAR fees are revalued at the mark price.
 - Costs: testnet-measured gas/HTS fees valued at the pool price (no oracle series in history), 0.15% swap fee and a linear 2 bp per $1k impact model.
 - One 30.9-day TEST window is a single market path: a few large moves dominate the result, and the TUNE-selected parameters are weakly identified (see the top-5 spread). Treat the TEST table as evidence about behaviour, not as an expected return.
 
