@@ -258,7 +258,7 @@ describe('simulatePolicy on the DEV snapshot (performance, stress, risk)', () =>
     expect(res.paths).toBe(2000);
     expect(res.rows.map((r) => r.id)).toEqual(['HOLD', 'farmer', 'static', 'p9', 'farmer-h']);
     expect(ms).toBeLessThan(3000); // target ≤ 2 s single-threaded (≈ 0.7 s on Apple Silicon)
-    expect(res.pathModel.feeCalibration).toEqual({ 'v2:9': 1, 'v2:2': 0.7 });
+    expect(res.pathModel.feeCalibration).toEqual({ 'v2:9': 0.84, 'v2:2': 0.7 });
     expect(res.pathModel.historyContainsJump).toBe(true);
   });
 

@@ -30,12 +30,25 @@ import { stressPaths, STRESS_IDS } from './stress.ts';
 const YEAR_SEC = 365 * 86_400;
 export const DEFAULT_SIM_PATHS = 2000;
 export const MAX_VARIANTS = 5;
-/** Fee calibration κ_fee per V2 pool (research 16 §1.5: pool 2 = 0.7 vs the ledger's per-swap fee rule). */
+/**
+ * Fee calibration κ_fee per V2 pool: Σ ledger fees / Σ simulator fees (κ = 1) on the realized path, static bands,
+ * rolling 7-day DEV weeks (research 16 §1.5 method; ledger = the per-swap fee rule of src/earn/valuation.ts).
+ *   pool 2 = 0.7  (research 16 §1.5: farmer / static ±1–2% at 25% of NAV, 77 weeks).
+ *   pool 9 = 0.84 (2026-12-06, `npx tsx scripts/replay-agent.ts agent kappa`, data/replay/kappa-fee.json: 77 daily week
+ *            starts 2026-09-12 → 11-27, a 50/50 $2,000 pot with 50% in the band, backtestRules vs v2FeesOnSwaps):
+ *            ±2.4% 0.810 (TUNE 0.790, VALIDATE 0.852), ±4.8% 0.872 (0.849 / 0.919); pooled over both widths 0.838.
+ *            The 5-minute close in-range rule and candle volumes overstate the per-swap fee share, more so for narrow
+ *            bands; one constant per pool (the engine menu uses exactly these two widths).
+ */
 export const KAPPA_FEE: Readonly<Record<V2PoolKey, number>> = Object.freeze({
   'v2:2': 0.7,
-  // TODO(calibration): pool 9 κ_fee is not calibrated yet against the ledger (follow-up); 1.0 = the candle model as is.
-  'v2:9': 1.0,
+  'v2:9': 0.84,
 });
+/**
+ * κ_fee of the V1 legs (fees by volume share ℓ/(poolL + ℓ) with the pool L at the decision): checked the same way
+ * (full-range legs, hourly ledger accrual): v1:160 1.001, v1:156 1.016 (TUNE 1.022, VALIDATE 0.998) → 1.
+ */
+export const KAPPA_FEE_V1: Readonly<Record<'v1:160' | 'v1:156', number>> = Object.freeze({ 'v1:160': 1, 'v1:156': 1 });
 const BATCHES = 10;
 
 // ───────────────────────────────────────── CLMM helpers ─────────────────────────────────────────
@@ -269,7 +282,7 @@ export function buildSimContext(snap: { pot: PortfolioState; market: PortfolioMa
     v2: false,
     feeRate: m.base.v1.feeRate,
     lpShare: m.base.v1.lpShare,
-    kappa: 1,
+    kappa: KAPPA_FEE_V1['v1:160'],
     lScale: 1e7,
     rates: streamRates(m.v160.incentives),
     poolLraw: m.base.v1.poolLraw,
@@ -282,7 +295,7 @@ export function buildSimContext(snap: { pot: PortfolioState; market: PortfolioMa
     v2: false,
     feeRate: m.v156.feeRate,
     lpShare: m.v156.lpShare,
-    kappa: 1,
+    kappa: KAPPA_FEE_V1['v1:156'],
     lScale: m.v156.lScale > 0 ? m.v156.lScale : 1e7,
     rates: streamRates(m.v156.incentives),
     poolLraw: m.v156.poolLraw,
@@ -819,7 +832,7 @@ export const simulatePolicy: SimulatePolicy = (snap, req: PolicySimRequest): Pol
 
   const notes = [...paths.notes, ...ctx.notes];
   notes.push('benchmark: the current pot with SAUCE counted as HBAR at R0, held, unstaked');
-  notes.push('fee calibration κ_fee: pool 2 = 0.7 (research 16 §1.5); pool 9 = 1.0 (not yet calibrated, fees may be optimistic); V1 = 1');
+  notes.push(`fee calibration κ_fee vs the ledger's per-swap fee rule (DEV weeks): pool 2 = ${KAPPA_FEE['v2:2']}, pool 9 = ${KAPPA_FEE['v2:9']}, V1 = 1`);
   if (snap.history.containsJump) notes.push('history contains a ≥10% daily R move: the bootstrap replays it (conservative tail, "FHS ghost")');
   notes.push('tail regime shifts are not forecast: the jump overlay only makes them possible; delay/threshold rule effects on CVaR are understated');
   notes.push('stress weeks are 7-day deterministic paths evaluated with the same accounting (history-mean volumes)');

@@ -1,0 +1,2212 @@
+{
+  "kind": "kappa-fee-scan",
+  "label": "REPLAY",
+  "method": "research/16 §1.5: simulator accounting on the realized path (backtestRules, κ = 1) vs the ledger per-swap fee rule (v2FeesOnSwaps), static bands from a 50/50 pot, rolling 7-day DEV weeks",
+  "start": 1789171200,
+  "end": 1796342400,
+  "minDataTs": 1788566400,
+  "weeks": 77,
+  "byVariant": {
+    "p9_w2.4": {
+      "n": 77,
+      "simUsd": 1538.7257906171058,
+      "ledgerUsd": 1246.885317723055,
+      "ratio": 0.8103362700010325,
+      "ratioTune": 0.7900325271697977,
+      "ratioValidate": 0.851816028564933,
+      "weeklyRatioMedian": 0.7977283634691179
+    },
+    "p9_w4.8": {
+      "n": 77,
+      "simUsd": 1255.4590132636156,
+      "ledgerUsd": 1094.8041244417714,
+      "ratio": 0.8720349393133787,
+      "ratioTune": 0.8492863889837351,
+      "ratioValidate": 0.9189869358782177,
+      "weeklyRatioMedian": 0.8771191749637799
+    },
+    "v160_full": {
+      "n": 77,
+      "simUsd": 98.63668700681518,
+      "ledgerUsd": 98.75278379939967,
+      "ratio": 1.001177014314932,
+      "ratioTune": 1.001771973840448,
+      "ratioValidate": 0.9991846091247132,
+      "weeklyRatioMedian": 1.000983559688829
+    },
+    "v156_full": {
+      "n": 77,
+      "simUsd": 10.170681177118293,
+      "ledgerUsd": 10.333144604297019,
+      "ratio": 1.0159737016970143,
+      "ratioTune": 1.0220994096057314,
+      "ratioValidate": 0.9976053309091688,
+      "weeklyRatioMedian": 0.9998987151445847
+    }
+  },
+  "pooledPool9": {
+    "simUsd": 2794.1848038807243,
+    "ledgerUsd": 2341.6894421648276,
+    "ratio": 0.8380581838798046
+  },
+  "rows": [
+    {
+      "start": 1789171200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 21.199829827750214,
+      "ledgerFeesUsd": 20.756655814231426,
+      "timeInRange": 0.5873015873015873
+    },
+    {
+      "start": 1789171200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 18.447705292620785,
+      "ledgerFeesUsd": 17.796109617140445,
+      "timeInRange": 0.8814484126984127
+    },
+    {
+      "start": 1789171200,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8313868485934998,
+      "ledgerFeesUsd": 0.835943689481476,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789171200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.07779498621533615,
+      "ledgerFeesUsd": 0.07772493380984292,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789257600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 24.63609508817481,
+      "ledgerFeesUsd": 21.346050652310815,
+      "timeInRange": 0.5243055555555556
+    },
+    {
+      "start": 1789257600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 21.57421227916377,
+      "ledgerFeesUsd": 19.390920525914943,
+      "timeInRange": 0.7857142857142857
+    },
+    {
+      "start": 1789257600,
+      "variant": "v160_full",
+      "simFeesUsd": 0.9619334351345584,
+      "ledgerFeesUsd": 0.9699860880327228,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789257600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.0793310452063429,
+      "ledgerFeesUsd": 0.07923847534133863,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789344000,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 25.72126288366284,
+      "ledgerFeesUsd": 20.285097043603578,
+      "timeInRange": 0.4409722222222222
+    },
+    {
+      "start": 1789344000,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 22.976764139999492,
+      "ledgerFeesUsd": 19.589647350734563,
+      "timeInRange": 0.6840277777777778
+    },
+    {
+      "start": 1789344000,
+      "variant": "v160_full",
+      "simFeesUsd": 1.3250023892238092,
+      "ledgerFeesUsd": 1.336985541631494,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789344000,
+      "variant": "v156_full",
+      "simFeesUsd": 0.1511265336515462,
+      "ledgerFeesUsd": 0.15125380240886072,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789430400,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 21.340630733946846,
+      "ledgerFeesUsd": 21.048364155508786,
+      "timeInRange": 0.3159722222222222
+    },
+    {
+      "start": 1789430400,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 21.619284170141693,
+      "ledgerFeesUsd": 21.404603701378807,
+      "timeInRange": 0.6552579365079365
+    },
+    {
+      "start": 1789430400,
+      "variant": "v160_full",
+      "simFeesUsd": 1.5572526184119224,
+      "ledgerFeesUsd": 1.5773065119112653,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789430400,
+      "variant": "v156_full",
+      "simFeesUsd": 0.1689668160351027,
+      "ledgerFeesUsd": 0.16908900204503213,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789516800,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 19.706589114619817,
+      "ledgerFeesUsd": 14.58011984271382,
+      "timeInRange": 0.3030753968253968
+    },
+    {
+      "start": 1789516800,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 13.198471507000129,
+      "ledgerFeesUsd": 10.0396974030613,
+      "timeInRange": 0.36904761904761907
+    },
+    {
+      "start": 1789516800,
+      "variant": "v160_full",
+      "simFeesUsd": 1.9164631781108434,
+      "ledgerFeesUsd": 1.928868248443492,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789516800,
+      "variant": "v156_full",
+      "simFeesUsd": 0.2076839188265661,
+      "ledgerFeesUsd": 0.20780568346780276,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789603200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 8.335884935563815,
+      "ledgerFeesUsd": 5.576666674955408,
+      "timeInRange": 0.13740079365079366
+    },
+    {
+      "start": 1789603200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 7.5994429036967865,
+      "ledgerFeesUsd": 5.081906340955767,
+      "timeInRange": 0.21428571428571427
+    },
+    {
+      "start": 1789603200,
+      "variant": "v160_full",
+      "simFeesUsd": 2.2427808038079653,
+      "ledgerFeesUsd": 2.2568561627088655,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789603200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.21187573908358365,
+      "ledgerFeesUsd": 0.21185099894339757,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789689600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 1.8692095580396493,
+      "ledgerFeesUsd": 1.2694537448187084,
+      "timeInRange": 0.03422619047619048
+    },
+    {
+      "start": 1789689600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 3.48898063380415,
+      "ledgerFeesUsd": 2.632324633663546,
+      "timeInRange": 0.09126984126984126
+    },
+    {
+      "start": 1789689600,
+      "variant": "v160_full",
+      "simFeesUsd": 2.372233755742674,
+      "ledgerFeesUsd": 2.381380055696128,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789689600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.23213357195117978,
+      "ledgerFeesUsd": 0.23591343184558736,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789776000,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 7.985423356606209,
+      "ledgerFeesUsd": 11.17482221580844,
+      "timeInRange": 0.14732142857142858
+    },
+    {
+      "start": 1789776000,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 7.052809591680389,
+      "ledgerFeesUsd": 10.243169227142618,
+      "timeInRange": 0.22123015873015872
+    },
+    {
+      "start": 1789776000,
+      "variant": "v160_full",
+      "simFeesUsd": 2.361776054857096,
+      "ledgerFeesUsd": 2.3560160824517546,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789776000,
+      "variant": "v156_full",
+      "simFeesUsd": 0.21707162558667428,
+      "ledgerFeesUsd": 0.22269906368628248,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789862400,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 7.142821184487831,
+      "ledgerFeesUsd": 9.78029775518613,
+      "timeInRange": 0.0798611111111111
+    },
+    {
+      "start": 1789862400,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 5.138170763534072,
+      "ledgerFeesUsd": 6.615032323007689,
+      "timeInRange": 0.09226190476190477
+    },
+    {
+      "start": 1789862400,
+      "variant": "v160_full",
+      "simFeesUsd": 2.2595548659599722,
+      "ledgerFeesUsd": 2.2719164404061214,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789862400,
+      "variant": "v156_full",
+      "simFeesUsd": 0.20205545396725308,
+      "ledgerFeesUsd": 0.20794642033203622,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789948800,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 9.19710646678279,
+      "ledgerFeesUsd": 8.451915410305357,
+      "timeInRange": 0.06001984126984127
+    },
+    {
+      "start": 1789948800,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 9.66125320132789,
+      "ledgerFeesUsd": 11.543313363120877,
+      "timeInRange": 0.18551587301587302
+    },
+    {
+      "start": 1789948800,
+      "variant": "v160_full",
+      "simFeesUsd": 1.922408036080344,
+      "ledgerFeesUsd": 1.925848333030321,
+      "timeInRange": 0
+    },
+    {
+      "start": 1789948800,
+      "variant": "v156_full",
+      "simFeesUsd": 0.13117208683026743,
+      "ledgerFeesUsd": 0.13770126007378772,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790035200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 88.57482646677938,
+      "ledgerFeesUsd": 59.68473832429799,
+      "timeInRange": 0.6314484126984127
+    },
+    {
+      "start": 1790035200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 63.97415979302874,
+      "ledgerFeesUsd": 50.47482226707379,
+      "timeInRange": 0.8214285714285714
+    },
+    {
+      "start": 1790035200,
+      "variant": "v160_full",
+      "simFeesUsd": 3.9842835284063773,
+      "ledgerFeesUsd": 4.0021290165517165,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790035200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.3538697857712115,
+      "ledgerFeesUsd": 0.38950187972937556,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790121600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 22.987802054039083,
+      "ledgerFeesUsd": 21.344692421363156,
+      "timeInRange": 0.09523809523809523
+    },
+    {
+      "start": 1790121600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 25.414844077740753,
+      "ledgerFeesUsd": 21.768270272678862,
+      "timeInRange": 0.32242063492063494
+    },
+    {
+      "start": 1790121600,
+      "variant": "v160_full",
+      "simFeesUsd": 4.130997183307888,
+      "ledgerFeesUsd": 4.114644884018966,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790121600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.29290284897324226,
+      "ledgerFeesUsd": 0.329520601169658,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790208000,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 17.052499431507012,
+      "ledgerFeesUsd": 11.607076636447157,
+      "timeInRange": 0.14484126984126985
+    },
+    {
+      "start": 1790208000,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 29.240682827355233,
+      "ledgerFeesUsd": 18.398114772835505,
+      "timeInRange": 0.5173611111111112
+    },
+    {
+      "start": 1790208000,
+      "variant": "v160_full",
+      "simFeesUsd": 4.247396506220435,
+      "ledgerFeesUsd": 4.239108797067499,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790208000,
+      "variant": "v156_full",
+      "simFeesUsd": 0.3451343919227739,
+      "ledgerFeesUsd": 0.3500439082414572,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790294400,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 43.25333987698924,
+      "ledgerFeesUsd": 27.007365237941734,
+      "timeInRange": 0.4310515873015873
+    },
+    {
+      "start": 1790294400,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 27.965166889253403,
+      "ledgerFeesUsd": 19.394355599726232,
+      "timeInRange": 0.4697420634920635
+    },
+    {
+      "start": 1790294400,
+      "variant": "v160_full",
+      "simFeesUsd": 4.158386794653656,
+      "ledgerFeesUsd": 4.151159974202014,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790294400,
+      "variant": "v156_full",
+      "simFeesUsd": 0.32568393703773424,
+      "ledgerFeesUsd": 0.33264339476439103,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790380800,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 33.631073481759046,
+      "ledgerFeesUsd": 27.033882701014562,
+      "timeInRange": 0.29017857142857145
+    },
+    {
+      "start": 1790380800,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 21.709112729175768,
+      "ledgerFeesUsd": 19.04147904621034,
+      "timeInRange": 0.35615079365079366
+    },
+    {
+      "start": 1790380800,
+      "variant": "v160_full",
+      "simFeesUsd": 4.156014782066704,
+      "ledgerFeesUsd": 4.164699266274544,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790380800,
+      "variant": "v156_full",
+      "simFeesUsd": 0.3184195886743584,
+      "ledgerFeesUsd": 0.32840008857916997,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790467200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 17.124559169123085,
+      "ledgerFeesUsd": 12.451147599060404,
+      "timeInRange": 0.15773809523809523
+    },
+    {
+      "start": 1790467200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 14.680235510575677,
+      "ledgerFeesUsd": 12.482255388011026,
+      "timeInRange": 0.18948412698412698
+    },
+    {
+      "start": 1790467200,
+      "variant": "v160_full",
+      "simFeesUsd": 4.1864125577214155,
+      "ledgerFeesUsd": 4.185170040973949,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790467200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.32351531587320354,
+      "ledgerFeesUsd": 0.33452684671068167,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790553600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 15.380656046923349,
+      "ledgerFeesUsd": 17.7417340230151,
+      "timeInRange": 0.049107142857142856
+    },
+    {
+      "start": 1790553600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 10.460031522629421,
+      "ledgerFeesUsd": 12.785123775370128,
+      "timeInRange": 0.07936507936507936
+    },
+    {
+      "start": 1790553600,
+      "variant": "v160_full",
+      "simFeesUsd": 4.056621079017644,
+      "ledgerFeesUsd": 4.074293125779951,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790553600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.3175697726998061,
+      "ledgerFeesUsd": 0.3294211695593462,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790640000,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 9.119528955222995,
+      "ledgerFeesUsd": 7.613374581577413,
+      "timeInRange": 0.023809523809523808
+    },
+    {
+      "start": 1790640000,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 10.617688094055843,
+      "ledgerFeesUsd": 9.056838947797687,
+      "timeInRange": 0.07490079365079365
+    },
+    {
+      "start": 1790640000,
+      "variant": "v160_full",
+      "simFeesUsd": 1.4839804353494828,
+      "ledgerFeesUsd": 1.4813331185167111,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790640000,
+      "variant": "v156_full",
+      "simFeesUsd": 0.10524129798815637,
+      "ledgerFeesUsd": 0.10851646094659581,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790726400,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 41.37037369225558,
+      "ledgerFeesUsd": 40.470952237378846,
+      "timeInRange": 0.7286706349206349
+    },
+    {
+      "start": 1790726400,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 30.903524797749313,
+      "ledgerFeesUsd": 29.960359635199037,
+      "timeInRange": 0.9895833333333334
+    },
+    {
+      "start": 1790726400,
+      "variant": "v160_full",
+      "simFeesUsd": 1.0061415406881855,
+      "ledgerFeesUsd": 0.9938406375287001,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790726400,
+      "variant": "v156_full",
+      "simFeesUsd": 0.10793771450859915,
+      "ledgerFeesUsd": 0.11435194579134887,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790812800,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 32.98537353951161,
+      "ledgerFeesUsd": 26.313368052092144,
+      "timeInRange": 0.46577380952380953
+    },
+    {
+      "start": 1790812800,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 23.78716874463007,
+      "ledgerFeesUsd": 18.61643522198308,
+      "timeInRange": 0.845734126984127
+    },
+    {
+      "start": 1790812800,
+      "variant": "v160_full",
+      "simFeesUsd": 0.861762222922192,
+      "ledgerFeesUsd": 0.8629838165431017,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790812800,
+      "variant": "v156_full",
+      "simFeesUsd": 0.10132403609305309,
+      "ledgerFeesUsd": 0.10820162856922098,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790899200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 28.606170666956036,
+      "ledgerFeesUsd": 19.743497663440458,
+      "timeInRange": 0.6572420634920635
+    },
+    {
+      "start": 1790899200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 18.67640348838468,
+      "ledgerFeesUsd": 14.130751382177891,
+      "timeInRange": 0.7261904761904762
+    },
+    {
+      "start": 1790899200,
+      "variant": "v160_full",
+      "simFeesUsd": 0.9981182912687245,
+      "ledgerFeesUsd": 1.0021504071092133,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790899200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.10990739723586769,
+      "ledgerFeesUsd": 0.11017859070327342,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790985600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 21.141259735571563,
+      "ledgerFeesUsd": 14.341381823003802,
+      "timeInRange": 0.5719246031746031
+    },
+    {
+      "start": 1790985600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 11.411125279415423,
+      "ledgerFeesUsd": 7.964894888428567,
+      "timeInRange": 0.5833333333333334
+    },
+    {
+      "start": 1790985600,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8795963264533625,
+      "ledgerFeesUsd": 0.8845028313560855,
+      "timeInRange": 0
+    },
+    {
+      "start": 1790985600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.10252575521874226,
+      "ledgerFeesUsd": 0.10248192064188918,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791072000,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 17.315731777408782,
+      "ledgerFeesUsd": 11.513627856192603,
+      "timeInRange": 0.4310515873015873
+    },
+    {
+      "start": 1791072000,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 9.22688646114522,
+      "ledgerFeesUsd": 6.46716726339284,
+      "timeInRange": 0.44047619047619047
+    },
+    {
+      "start": 1791072000,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8761758886329617,
+      "ledgerFeesUsd": 0.88104852491871,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791072000,
+      "variant": "v156_full",
+      "simFeesUsd": 0.10373759854920232,
+      "ledgerFeesUsd": 0.10371078130061023,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791158400,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 5.971630076490665,
+      "ledgerFeesUsd": 4.140850373153188,
+      "timeInRange": 0.1284722222222222
+    },
+    {
+      "start": 1791158400,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 6.823274462610618,
+      "ledgerFeesUsd": 4.58333433360772,
+      "timeInRange": 0.29662698412698413
+    },
+    {
+      "start": 1791158400,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8824854343564211,
+      "ledgerFeesUsd": 0.88313566759486,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791158400,
+      "variant": "v156_full",
+      "simFeesUsd": 0.10475778783495969,
+      "ledgerFeesUsd": 0.1047471774575652,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791244800,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 6.3699516789294295,
+      "ledgerFeesUsd": 3.723776984459239,
+      "timeInRange": 0.14781746031746032
+    },
+    {
+      "start": 1791244800,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 3.478225765184118,
+      "ledgerFeesUsd": 2.3614075376986943,
+      "timeInRange": 0.15476190476190477
+    },
+    {
+      "start": 1791244800,
+      "variant": "v160_full",
+      "simFeesUsd": 0.9504498472569357,
+      "ledgerFeesUsd": 0.9481647877159723,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791244800,
+      "variant": "v156_full",
+      "simFeesUsd": 0.1466228971250099,
+      "ledgerFeesUsd": 0.14671435692446302,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791331200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 0.6318716627079,
+      "ledgerFeesUsd": 1.017573036726218,
+      "timeInRange": 0.011904761904761904
+    },
+    {
+      "start": 1791331200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 2.376151102978249,
+      "ledgerFeesUsd": 2.984942044751386,
+      "timeInRange": 0.07886904761904762
+    },
+    {
+      "start": 1791331200,
+      "variant": "v160_full",
+      "simFeesUsd": 1.0579839091053174,
+      "ledgerFeesUsd": 1.0574768636767364,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791331200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.13890079811231854,
+      "ledgerFeesUsd": 0.13901167898580177,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791417600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 33.775818882621884,
+      "ledgerFeesUsd": 24.525666082109638,
+      "timeInRange": 0.6205357142857143
+    },
+    {
+      "start": 1791417600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 21.814868938257643,
+      "ledgerFeesUsd": 19.278877505866646,
+      "timeInRange": 0.7212301587301587
+    },
+    {
+      "start": 1791417600,
+      "variant": "v160_full",
+      "simFeesUsd": 1.0094310994009843,
+      "ledgerFeesUsd": 1.0105655034622818,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791417600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.13216167167604406,
+      "ledgerFeesUsd": 0.13234585864730147,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791504000,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 19.01838367660355,
+      "ledgerFeesUsd": 14.816118217047581,
+      "timeInRange": 0.4226190476190476
+    },
+    {
+      "start": 1791504000,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 20.56136965509667,
+      "ledgerFeesUsd": 16.19529821366841,
+      "timeInRange": 0.783234126984127
+    },
+    {
+      "start": 1791504000,
+      "variant": "v160_full",
+      "simFeesUsd": 0.892488558657845,
+      "ledgerFeesUsd": 0.8928123080894316,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791504000,
+      "variant": "v156_full",
+      "simFeesUsd": 0.12281057037451144,
+      "ledgerFeesUsd": 0.12301153711338572,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791590400,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 17.307106990867975,
+      "ledgerFeesUsd": 11.143990038515593,
+      "timeInRange": 0.3804563492063492
+    },
+    {
+      "start": 1791590400,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 11.996424096737137,
+      "ledgerFeesUsd": 8.845257262179164,
+      "timeInRange": 0.47867063492063494
+    },
+    {
+      "start": 1791590400,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8999083025044035,
+      "ledgerFeesUsd": 0.9032749653846357,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791590400,
+      "variant": "v156_full",
+      "simFeesUsd": 0.12603458275521168,
+      "ledgerFeesUsd": 0.12620196881204926,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791676800,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 13.145196797755483,
+      "ledgerFeesUsd": 8.385885924414122,
+      "timeInRange": 0.2361111111111111
+    },
+    {
+      "start": 1791676800,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 8.928365502162519,
+      "ledgerFeesUsd": 6.82257516497868,
+      "timeInRange": 0.3090277777777778
+    },
+    {
+      "start": 1791676800,
+      "variant": "v160_full",
+      "simFeesUsd": 0.9452009772303241,
+      "ledgerFeesUsd": 0.9484143221678683,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791676800,
+      "variant": "v156_full",
+      "simFeesUsd": 0.13002617995139368,
+      "ledgerFeesUsd": 0.13031682673333184,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791763200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 5.38390055276276,
+      "ledgerFeesUsd": 3.229841723617388,
+      "timeInRange": 0.08482142857142858
+    },
+    {
+      "start": 1791763200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 3.785561207131553,
+      "ledgerFeesUsd": 2.3855393048723963,
+      "timeInRange": 0.11061507936507936
+    },
+    {
+      "start": 1791763200,
+      "variant": "v160_full",
+      "simFeesUsd": 1.1898023945498657,
+      "ledgerFeesUsd": 1.1962428798706652,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791763200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.14412524340742555,
+      "ledgerFeesUsd": 0.1445266609985925,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791849600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 41.326623701897624,
+      "ledgerFeesUsd": 37.52406897590137,
+      "timeInRange": 0.5148809523809523
+    },
+    {
+      "start": 1791849600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 31.62837268829078,
+      "ledgerFeesUsd": 29.36940080571759,
+      "timeInRange": 0.871031746031746
+    },
+    {
+      "start": 1791849600,
+      "variant": "v160_full",
+      "simFeesUsd": 1.209816591424843,
+      "ledgerFeesUsd": 1.21692993770941,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791849600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.11340325774695842,
+      "ledgerFeesUsd": 0.11381867300707334,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791936000,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 28.405542780062895,
+      "ledgerFeesUsd": 26.87525599068466,
+      "timeInRange": 0.341765873015873
+    },
+    {
+      "start": 1791936000,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 28.38798115548002,
+      "ledgerFeesUsd": 26.966187204589815,
+      "timeInRange": 0.8080357142857143
+    },
+    {
+      "start": 1791936000,
+      "variant": "v160_full",
+      "simFeesUsd": 1.1712617527953348,
+      "ledgerFeesUsd": 1.1714855927686598,
+      "timeInRange": 0
+    },
+    {
+      "start": 1791936000,
+      "variant": "v156_full",
+      "simFeesUsd": 0.11527615240009871,
+      "ledgerFeesUsd": 0.11539061300060242,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792022400,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 53.16623939517783,
+      "ledgerFeesUsd": 45.546976370349086,
+      "timeInRange": 0.8253968253968254
+    },
+    {
+      "start": 1792022400,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 35.063652576001985,
+      "ledgerFeesUsd": 34.47699871153362,
+      "timeInRange": 0.9895833333333334
+    },
+    {
+      "start": 1792022400,
+      "variant": "v160_full",
+      "simFeesUsd": 1.1790366783613655,
+      "ledgerFeesUsd": 1.1803638401150687,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792022400,
+      "variant": "v156_full",
+      "simFeesUsd": 0.12508180531914576,
+      "ledgerFeesUsd": 0.12495459016947598,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792108800,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 46.28302948430342,
+      "ledgerFeesUsd": 38.975662018660984,
+      "timeInRange": 0.7157738095238095
+    },
+    {
+      "start": 1792108800,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 31.851436631331943,
+      "ledgerFeesUsd": 28.896752664186174,
+      "timeInRange": 0.9280753968253969
+    },
+    {
+      "start": 1792108800,
+      "variant": "v160_full",
+      "simFeesUsd": 1.0605640406270247,
+      "ledgerFeesUsd": 1.0624875692772076,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792108800,
+      "variant": "v156_full",
+      "simFeesUsd": 0.11696444057240243,
+      "ledgerFeesUsd": 0.11692832535568197,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792195200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 41.346454312978715,
+      "ledgerFeesUsd": 32.12755757908493,
+      "timeInRange": 0.6453373015873016
+    },
+    {
+      "start": 1792195200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 29.41846751257789,
+      "ledgerFeesUsd": 25.076437745334275,
+      "timeInRange": 0.8908730158730159
+    },
+    {
+      "start": 1792195200,
+      "variant": "v160_full",
+      "simFeesUsd": 1.0563173882177064,
+      "ledgerFeesUsd": 1.056824349010061,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792195200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.10892023877498659,
+      "ledgerFeesUsd": 0.10894098651486712,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792281600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 32.57067995848131,
+      "ledgerFeesUsd": 25.864811999960676,
+      "timeInRange": 0.42410714285714285
+    },
+    {
+      "start": 1792281600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 25.52428031526012,
+      "ledgerFeesUsd": 21.79437500283318,
+      "timeInRange": 0.6413690476190477
+    },
+    {
+      "start": 1792281600,
+      "variant": "v160_full",
+      "simFeesUsd": 1.047708477617601,
+      "ledgerFeesUsd": 1.0486381479345839,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792281600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.11314132263664606,
+      "ledgerFeesUsd": 0.11316627828592146,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792368000,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 20.39474867079708,
+      "ledgerFeesUsd": 16.026025771055856,
+      "timeInRange": 0.33035714285714285
+    },
+    {
+      "start": 1792368000,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 15.331496861857945,
+      "ledgerFeesUsd": 12.289213136120754,
+      "timeInRange": 0.49851190476190477
+    },
+    {
+      "start": 1792368000,
+      "variant": "v160_full",
+      "simFeesUsd": 0.7485848287644111,
+      "ledgerFeesUsd": 0.7495905451090303,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792368000,
+      "variant": "v156_full",
+      "simFeesUsd": 0.09627659444441582,
+      "ledgerFeesUsd": 0.09616871816989496,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792454400,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 19.27338126283701,
+      "ledgerFeesUsd": 15.710266133339385,
+      "timeInRange": 0.3308531746031746
+    },
+    {
+      "start": 1792454400,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 14.57586320388287,
+      "ledgerFeesUsd": 13.846717054778013,
+      "timeInRange": 0.5282738095238095
+    },
+    {
+      "start": 1792454400,
+      "variant": "v160_full",
+      "simFeesUsd": 0.7104636284030242,
+      "ledgerFeesUsd": 0.7107898242800242,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792454400,
+      "variant": "v156_full",
+      "simFeesUsd": 0.07480910196848925,
+      "ledgerFeesUsd": 0.07457197084425075,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792540800,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 9.618286233160985,
+      "ledgerFeesUsd": 7.3816241033843095,
+      "timeInRange": 0.17261904761904762
+    },
+    {
+      "start": 1792540800,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 6.905190424067025,
+      "ledgerFeesUsd": 6.114553635602503,
+      "timeInRange": 0.2822420634920635
+    },
+    {
+      "start": 1792540800,
+      "variant": "v160_full",
+      "simFeesUsd": 0.6206442051635408,
+      "ledgerFeesUsd": 0.6207444427457801,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792540800,
+      "variant": "v156_full",
+      "simFeesUsd": 0.06358677711126319,
+      "ledgerFeesUsd": 0.06323215048119811,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792627200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 2.058137912082111,
+      "ledgerFeesUsd": 1.530398143060816,
+      "timeInRange": 0.03571428571428571
+    },
+    {
+      "start": 1792627200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 3.418506710100002,
+      "ledgerFeesUsd": 3.4962467706419766,
+      "timeInRange": 0.15625
+    },
+    {
+      "start": 1792627200,
+      "variant": "v160_full",
+      "simFeesUsd": 0.6078760415046952,
+      "ledgerFeesUsd": 0.6078761549606465,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792627200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.05531141720675019,
+      "ledgerFeesUsd": 0.05487062377869391,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792713600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 9.983220954930363,
+      "ledgerFeesUsd": 7.538533876468441,
+      "timeInRange": 0.21924603174603174
+    },
+    {
+      "start": 1792713600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 19.128132092761028,
+      "ledgerFeesUsd": 13.673656688773349,
+      "timeInRange": 0.7614087301587301
+    },
+    {
+      "start": 1792713600,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8554185134016462,
+      "ledgerFeesUsd": 0.8571995223531881,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792713600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.05963830215482705,
+      "ledgerFeesUsd": 0.05902130650580896,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792800000,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 34.716866236546025,
+      "ledgerFeesUsd": 23.636296794992287,
+      "timeInRange": 0.6825396825396826
+    },
+    {
+      "start": 1792800000,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 21.96504479198775,
+      "ledgerFeesUsd": 16.362568878766822,
+      "timeInRange": 0.7931547619047619
+    },
+    {
+      "start": 1792800000,
+      "variant": "v160_full",
+      "simFeesUsd": 0.929305409745323,
+      "ledgerFeesUsd": 0.9302194370849592,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792800000,
+      "variant": "v156_full",
+      "simFeesUsd": 0.08266801634677254,
+      "ledgerFeesUsd": 0.08142301253960647,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792886400,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 26.024698326178864,
+      "ledgerFeesUsd": 16.84915439436288,
+      "timeInRange": 0.5173611111111112
+    },
+    {
+      "start": 1792886400,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 17.68240818928793,
+      "ledgerFeesUsd": 12.675937668666407,
+      "timeInRange": 0.6299603174603174
+    },
+    {
+      "start": 1792886400,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8771363155230348,
+      "ledgerFeesUsd": 0.8794049962481717,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792886400,
+      "variant": "v156_full",
+      "simFeesUsd": 0.07494221102615137,
+      "ledgerFeesUsd": 0.07529685947743944,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792972800,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 20.93558311256126,
+      "ledgerFeesUsd": 13.270749193563795,
+      "timeInRange": 0.37450396825396826
+    },
+    {
+      "start": 1792972800,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 15.748127846366996,
+      "ledgerFeesUsd": 11.40857153251341,
+      "timeInRange": 0.5074404761904762
+    },
+    {
+      "start": 1792972800,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8437435692353907,
+      "ledgerFeesUsd": 0.8435187630020995,
+      "timeInRange": 0
+    },
+    {
+      "start": 1792972800,
+      "variant": "v156_full",
+      "simFeesUsd": 0.08444781629539487,
+      "ledgerFeesUsd": 0.08486492634154792,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793059200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 15.719253779757265,
+      "ledgerFeesUsd": 10.382945152480298,
+      "timeInRange": 0.2718253968253968
+    },
+    {
+      "start": 1793059200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 12.168965431699348,
+      "ledgerFeesUsd": 9.126070635520081,
+      "timeInRange": 0.38293650793650796
+    },
+    {
+      "start": 1793059200,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8048061230276369,
+      "ledgerFeesUsd": 0.8060532866048116,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793059200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.08279925849674992,
+      "ledgerFeesUsd": 0.08343322468418973,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793145600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 13.382451455744857,
+      "ledgerFeesUsd": 10.138736775679792,
+      "timeInRange": 0.1865079365079365
+    },
+    {
+      "start": 1793145600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 10.062787590766586,
+      "ledgerFeesUsd": 8.832728303788985,
+      "timeInRange": 0.3030753968253968
+    },
+    {
+      "start": 1793145600,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8014778650843919,
+      "ledgerFeesUsd": 0.8013316708437371,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793145600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.08735972817412922,
+      "ledgerFeesUsd": 0.08798633948481421,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793232000,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 9.055363577159339,
+      "ledgerFeesUsd": 8.169286434130203,
+      "timeInRange": 0.12301587301587301
+    },
+    {
+      "start": 1793232000,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 15.011170104209718,
+      "ledgerFeesUsd": 12.467106435101064,
+      "timeInRange": 0.5803571428571429
+    },
+    {
+      "start": 1793232000,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8274224699540614,
+      "ledgerFeesUsd": 0.8273409632791179,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793232000,
+      "variant": "v156_full",
+      "simFeesUsd": 0.10892946320350114,
+      "ledgerFeesUsd": 0.11033664800219407,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793318400,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 15.956163034498337,
+      "ledgerFeesUsd": 17.464355312903145,
+      "timeInRange": 0.4146825396825397
+    },
+    {
+      "start": 1793318400,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 17.147446967820485,
+      "ledgerFeesUsd": 17.35087746576105,
+      "timeInRange": 0.904265873015873
+    },
+    {
+      "start": 1793318400,
+      "variant": "v160_full",
+      "simFeesUsd": 0.6092314047669586,
+      "ledgerFeesUsd": 0.6076765450267199,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793318400,
+      "variant": "v156_full",
+      "simFeesUsd": 0.1205375384446794,
+      "ledgerFeesUsd": 0.12295840806731188,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793404800,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 16.908322325864027,
+      "ledgerFeesUsd": 15.325068443059582,
+      "timeInRange": 0.5843253968253969
+    },
+    {
+      "start": 1793404800,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 12.696745695518658,
+      "ledgerFeesUsd": 12.36195139288667,
+      "timeInRange": 0.8377976190476191
+    },
+    {
+      "start": 1793404800,
+      "variant": "v160_full",
+      "simFeesUsd": 0.4344607320716182,
+      "ledgerFeesUsd": 0.4361391106426135,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793404800,
+      "variant": "v156_full",
+      "simFeesUsd": 0.09112818386262775,
+      "ledgerFeesUsd": 0.09363162950755605,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793491200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 17.888706064995485,
+      "ledgerFeesUsd": 13.487762845630588,
+      "timeInRange": 0.45535714285714285
+    },
+    {
+      "start": 1793491200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 14.45548970286129,
+      "ledgerFeesUsd": 12.177445167285526,
+      "timeInRange": 0.7901785714285714
+    },
+    {
+      "start": 1793491200,
+      "variant": "v160_full",
+      "simFeesUsd": 0.5074075793005589,
+      "ledgerFeesUsd": 0.5070417943311036,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793491200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.14990529027881705,
+      "ledgerFeesUsd": 0.15486153327242771,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793577600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 19.101261956148715,
+      "ledgerFeesUsd": 12.926500538229476,
+      "timeInRange": 0.35912698412698413
+    },
+    {
+      "start": 1793577600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 15.059326499088675,
+      "ledgerFeesUsd": 12.066399983038178,
+      "timeInRange": 0.6949404761904762
+    },
+    {
+      "start": 1793577600,
+      "variant": "v160_full",
+      "simFeesUsd": 0.5532170112726382,
+      "ledgerFeesUsd": 0.5538056141472089,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793577600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.1531225802816273,
+      "ledgerFeesUsd": 0.15324078930110266,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793664000,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 17.183867386523737,
+      "ledgerFeesUsd": 15.681531282495353,
+      "timeInRange": 0.435515873015873
+    },
+    {
+      "start": 1793664000,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 18.91178800786734,
+      "ledgerFeesUsd": 18.028474648101366,
+      "timeInRange": 0.964781746031746
+    },
+    {
+      "start": 1793664000,
+      "variant": "v160_full",
+      "simFeesUsd": 0.6298865825912829,
+      "ledgerFeesUsd": 0.6288568168173553,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793664000,
+      "variant": "v156_full",
+      "simFeesUsd": 0.174358938125667,
+      "ledgerFeesUsd": 0.17427022976372375,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793750400,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 14.70337364265911,
+      "ledgerFeesUsd": 13.452011557962638,
+      "timeInRange": 0.31994047619047616
+    },
+    {
+      "start": 1793750400,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 20.439297969766383,
+      "ledgerFeesUsd": 18.421506824313,
+      "timeInRange": 0.9156746031746031
+    },
+    {
+      "start": 1793750400,
+      "variant": "v160_full",
+      "simFeesUsd": 0.663140994295443,
+      "ledgerFeesUsd": 0.660786302505933,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793750400,
+      "variant": "v156_full",
+      "simFeesUsd": 0.17771349749196816,
+      "ledgerFeesUsd": 0.17747387177841525,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793836800,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 5.023317267620216,
+      "ledgerFeesUsd": 2.5948612138586147,
+      "timeInRange": 0.08581349206349206
+    },
+    {
+      "start": 1793836800,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 3.4304671853250017,
+      "ledgerFeesUsd": 1.7864388518330192,
+      "timeInRange": 0.09027777777777778
+    },
+    {
+      "start": 1793836800,
+      "variant": "v160_full",
+      "simFeesUsd": 0.5889051357546184,
+      "ledgerFeesUsd": 0.5874128097982538,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793836800,
+      "variant": "v156_full",
+      "simFeesUsd": 0.15418682978815765,
+      "ledgerFeesUsd": 0.15389414471635918,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793923200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 30.32139492035274,
+      "ledgerFeesUsd": 24.37100306433153,
+      "timeInRange": 0.6701388888888888
+    },
+    {
+      "start": 1793923200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 20.040782917725508,
+      "ledgerFeesUsd": 21.36683856962607,
+      "timeInRange": 0.9404761904761905
+    },
+    {
+      "start": 1793923200,
+      "variant": "v160_full",
+      "simFeesUsd": 0.6276696435024538,
+      "ledgerFeesUsd": 0.6210088049956397,
+      "timeInRange": 0
+    },
+    {
+      "start": 1793923200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.15244728374740185,
+      "ledgerFeesUsd": 0.15187340438087005,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794009600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 35.38226655996303,
+      "ledgerFeesUsd": 21.5147278116005,
+      "timeInRange": 0.6155753968253969
+    },
+    {
+      "start": 1794009600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 22.887181476037586,
+      "ledgerFeesUsd": 19.42280201323407,
+      "timeInRange": 0.8159722222222222
+    },
+    {
+      "start": 1794009600,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8040563454446014,
+      "ledgerFeesUsd": 0.7991326236705718,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794009600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.16275213194134436,
+      "ledgerFeesUsd": 0.16204100879529612,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794096000,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 39.5187968108669,
+      "ledgerFeesUsd": 25.186391581316038,
+      "timeInRange": 0.6264880952380952
+    },
+    {
+      "start": 1794096000,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 24.14987919955998,
+      "ledgerFeesUsd": 18.040710271945883,
+      "timeInRange": 0.7410714285714286
+    },
+    {
+      "start": 1794096000,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8942046211762152,
+      "ledgerFeesUsd": 0.8961737569711621,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794096000,
+      "variant": "v156_full",
+      "simFeesUsd": 0.11206574179001193,
+      "ledgerFeesUsd": 0.11104878780527783,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794182400,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 29.874064475201298,
+      "ledgerFeesUsd": 26.354643648132786,
+      "timeInRange": 0.5173611111111112
+    },
+    {
+      "start": 1794182400,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 24.231601377206385,
+      "ledgerFeesUsd": 19.32370959401966,
+      "timeInRange": 0.6815476190476191
+    },
+    {
+      "start": 1794182400,
+      "variant": "v160_full",
+      "simFeesUsd": 0.9421077287634023,
+      "ledgerFeesUsd": 0.9411666207403346,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794182400,
+      "variant": "v156_full",
+      "simFeesUsd": 0.11536851802231161,
+      "ledgerFeesUsd": 0.11534307556080091,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794268800,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 21.042601999117817,
+      "ledgerFeesUsd": 14.793015494756933,
+      "timeInRange": 0.35813492063492064
+    },
+    {
+      "start": 1794268800,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 14.513626658009418,
+      "ledgerFeesUsd": 12.236699419957763,
+      "timeInRange": 0.4583333333333333
+    },
+    {
+      "start": 1794268800,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8716581159507634,
+      "ledgerFeesUsd": 0.8717008958848554,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794268800,
+      "variant": "v156_full",
+      "simFeesUsd": 0.10312976469321126,
+      "ledgerFeesUsd": 0.10310849592988079,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794355200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 13.15318969617016,
+      "ledgerFeesUsd": 10.17201257239293,
+      "timeInRange": 0.24454365079365079
+    },
+    {
+      "start": 1794355200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 10.392883323305709,
+      "ledgerFeesUsd": 9.501299303559925,
+      "timeInRange": 0.3447420634920635
+    },
+    {
+      "start": 1794355200,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8999766489521847,
+      "ledgerFeesUsd": 0.8923852174029667,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794355200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.10335008307098308,
+      "ledgerFeesUsd": 0.10326157029681808,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794441600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 8.670420355476821,
+      "ledgerFeesUsd": 9.319197563822424,
+      "timeInRange": 0.16964285714285715
+    },
+    {
+      "start": 1794441600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 7.174964157070649,
+      "ledgerFeesUsd": 8.184631330525963,
+      "timeInRange": 0.2534722222222222
+    },
+    {
+      "start": 1794441600,
+      "variant": "v160_full",
+      "simFeesUsd": 0.894839172420013,
+      "ledgerFeesUsd": 0.8971782068124862,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794441600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.11454043883949634,
+      "ledgerFeesUsd": 0.11439005030677328,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794528000,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 5.757039637280631,
+      "ledgerFeesUsd": 5.237607029581568,
+      "timeInRange": 0.059027777777777776
+    },
+    {
+      "start": 1794528000,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 5.048533165201525,
+      "ledgerFeesUsd": 5.988951389703605,
+      "timeInRange": 0.14930555555555555
+    },
+    {
+      "start": 1794528000,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8947424309784686,
+      "ledgerFeesUsd": 0.8836150430500315,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794528000,
+      "variant": "v156_full",
+      "simFeesUsd": 0.10447484306264243,
+      "ledgerFeesUsd": 0.10429058075130497,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794614400,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 2.8872344718627847,
+      "ledgerFeesUsd": 3.1245184840190987,
+      "timeInRange": 0.06944444444444445
+    },
+    {
+      "start": 1794614400,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 5.6741032335405945,
+      "ledgerFeesUsd": 4.2885954269049575,
+      "timeInRange": 0.18055555555555555
+    },
+    {
+      "start": 1794614400,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8641109265871613,
+      "ledgerFeesUsd": 0.864398075366089,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794614400,
+      "variant": "v156_full",
+      "simFeesUsd": 0.09916611491847815,
+      "ledgerFeesUsd": 0.09882269536997501,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794700800,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 13.656451893493166,
+      "ledgerFeesUsd": 20.910349916872146,
+      "timeInRange": 0.49206349206349204
+    },
+    {
+      "start": 1794700800,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 19.248508814817622,
+      "ledgerFeesUsd": 17.267799117448618,
+      "timeInRange": 0.7609126984126984
+    },
+    {
+      "start": 1794700800,
+      "variant": "v160_full",
+      "simFeesUsd": 0.7830206952187002,
+      "ledgerFeesUsd": 0.7856991810434887,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794700800,
+      "variant": "v156_full",
+      "simFeesUsd": 0.09270103379692086,
+      "ledgerFeesUsd": 0.09222739963090051,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794787200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 15.304265569996561,
+      "ledgerFeesUsd": 7.997188848285496,
+      "timeInRange": 0.23561507936507936
+    },
+    {
+      "start": 1794787200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 10.344112913902094,
+      "ledgerFeesUsd": 8.510313328857187,
+      "timeInRange": 0.4365079365079365
+    },
+    {
+      "start": 1794787200,
+      "variant": "v160_full",
+      "simFeesUsd": 0.6850093496594252,
+      "ledgerFeesUsd": 0.6900690683317993,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794787200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.08413500714662633,
+      "ledgerFeesUsd": 0.08405333101497554,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794873600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 11.071079361541207,
+      "ledgerFeesUsd": 11.4349955855321,
+      "timeInRange": 0.29365079365079366
+    },
+    {
+      "start": 1794873600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 8.83792226281164,
+      "ledgerFeesUsd": 10.150993749789158,
+      "timeInRange": 0.42410714285714285
+    },
+    {
+      "start": 1794873600,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8466341555219409,
+      "ledgerFeesUsd": 0.8471911985282037,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794873600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.08611581900256679,
+      "ledgerFeesUsd": 0.0859826276933547,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794960000,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 2.6210502887081173,
+      "ledgerFeesUsd": 1.5305641173854738,
+      "timeInRange": 0.09722222222222222
+    },
+    {
+      "start": 1794960000,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 2.7985658489310543,
+      "ledgerFeesUsd": 4.1021974298056385,
+      "timeInRange": 0.24305555555555555
+    },
+    {
+      "start": 1794960000,
+      "variant": "v160_full",
+      "simFeesUsd": 0.9928251457846329,
+      "ledgerFeesUsd": 0.9958498945445108,
+      "timeInRange": 0
+    },
+    {
+      "start": 1794960000,
+      "variant": "v156_full",
+      "simFeesUsd": 0.07984107777304333,
+      "ledgerFeesUsd": 0.07969403739000669,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795046400,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 4.091849801788804,
+      "ledgerFeesUsd": 7.110660689295276,
+      "timeInRange": 0.13392857142857142
+    },
+    {
+      "start": 1795046400,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 5.724668951379459,
+      "ledgerFeesUsd": 7.021866866176998,
+      "timeInRange": 0.23561507936507936
+    },
+    {
+      "start": 1795046400,
+      "variant": "v160_full",
+      "simFeesUsd": 1.0163352528222234,
+      "ledgerFeesUsd": 1.0150250443056064,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795046400,
+      "variant": "v156_full",
+      "simFeesUsd": 0.07028263414246973,
+      "ledgerFeesUsd": 0.0700631941763442,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795132800,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 15.056855017253518,
+      "ledgerFeesUsd": 17.228631049780574,
+      "timeInRange": 0.3005952380952381
+    },
+    {
+      "start": 1795132800,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 14.674246390992739,
+      "ledgerFeesUsd": 15.362072210159894,
+      "timeInRange": 0.6587301587301587
+    },
+    {
+      "start": 1795132800,
+      "variant": "v160_full",
+      "simFeesUsd": 1.0885758276358126,
+      "ledgerFeesUsd": 1.0837939447473566,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795132800,
+      "variant": "v156_full",
+      "simFeesUsd": 0.0773283790333901,
+      "ledgerFeesUsd": 0.07725236378855006,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795219200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 19.914541252298687,
+      "ledgerFeesUsd": 16.420478184209248,
+      "timeInRange": 0.5079365079365079
+    },
+    {
+      "start": 1795219200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 19.42381088063731,
+      "ledgerFeesUsd": 17.99307004168204,
+      "timeInRange": 0.8571428571428571
+    },
+    {
+      "start": 1795219200,
+      "variant": "v160_full",
+      "simFeesUsd": 1.0047131659555326,
+      "ledgerFeesUsd": 1.004933481284094,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795219200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.07235303647987003,
+      "ledgerFeesUsd": 0.07225807536165098,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795305600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 16.964932653345013,
+      "ledgerFeesUsd": 14.94516635771692,
+      "timeInRange": 0.4851190476190476
+    },
+    {
+      "start": 1795305600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 16.384657900313655,
+      "ledgerFeesUsd": 14.447697990609576,
+      "timeInRange": 0.8209325396825397
+    },
+    {
+      "start": 1795305600,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8834951058867683,
+      "ledgerFeesUsd": 0.8854515918599117,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795305600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.06239041023115413,
+      "ledgerFeesUsd": 0.06229450299334408,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795392000,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 17.685456949559814,
+      "ledgerFeesUsd": 16.07777680940848,
+      "timeInRange": 0.47966269841269843
+    },
+    {
+      "start": 1795392000,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 17.26449990602405,
+      "ledgerFeesUsd": 15.818507801494412,
+      "timeInRange": 0.8576388888888888
+    },
+    {
+      "start": 1795392000,
+      "variant": "v160_full",
+      "simFeesUsd": 0.9256793678227448,
+      "ledgerFeesUsd": 0.9270748377281601,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795392000,
+      "variant": "v156_full",
+      "simFeesUsd": 0.05700763487035314,
+      "ledgerFeesUsd": 0.05691371597243099,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795478400,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 20.092242159068395,
+      "ledgerFeesUsd": 18.989939553746662,
+      "timeInRange": 0.6056547619047619
+    },
+    {
+      "start": 1795478400,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 17.24720102987453,
+      "ledgerFeesUsd": 16.978954217255527,
+      "timeInRange": 0.9052579365079365
+    },
+    {
+      "start": 1795478400,
+      "variant": "v160_full",
+      "simFeesUsd": 0.7868342041292022,
+      "ledgerFeesUsd": 0.7868562600568274,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795478400,
+      "variant": "v156_full",
+      "simFeesUsd": 0.050972796348406485,
+      "ledgerFeesUsd": 0.05091888431234618,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795564800,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 14.356483937415659,
+      "ledgerFeesUsd": 13.509409962170373,
+      "timeInRange": 0.2976190476190476
+    },
+    {
+      "start": 1795564800,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 13.599318044029989,
+      "ledgerFeesUsd": 12.206037984950683,
+      "timeInRange": 0.6081349206349206
+    },
+    {
+      "start": 1795564800,
+      "variant": "v160_full",
+      "simFeesUsd": 0.6051421661242542,
+      "ledgerFeesUsd": 0.6050762679606407,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795564800,
+      "variant": "v156_full",
+      "simFeesUsd": 0.04878372371031009,
+      "ledgerFeesUsd": 0.04872373715454194,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795651200,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 24.031266492850513,
+      "ledgerFeesUsd": 21.856500564489096,
+      "timeInRange": 0.6031746031746031
+    },
+    {
+      "start": 1795651200,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 17.614549816056442,
+      "ledgerFeesUsd": 16.505858646473293,
+      "timeInRange": 0.9027777777777778
+    },
+    {
+      "start": 1795651200,
+      "variant": "v160_full",
+      "simFeesUsd": 0.5749983192282393,
+      "ledgerFeesUsd": 0.5789121326099891,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795651200,
+      "variant": "v156_full",
+      "simFeesUsd": 0.04493652577873111,
+      "ledgerFeesUsd": 0.044881371713552276,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795737600,
+      "variant": "p9_w2.4",
+      "simFeesUsd": 8.964825118106447,
+      "ledgerFeesUsd": 8.200113086599623,
+      "timeInRange": 0.27331349206349204
+    },
+    {
+      "start": 1795737600,
+      "variant": "p9_w4.8",
+      "simFeesUsd": 13.58258341374264,
+      "ledgerFeesUsd": 12.683076215275076,
+      "timeInRange": 0.6760912698412699
+    },
+    {
+      "start": 1795737600,
+      "variant": "v160_full",
+      "simFeesUsd": 0.8077956326524796,
+      "ledgerFeesUsd": 0.8093147223120284,
+      "timeInRange": 0
+    },
+    {
+      "start": 1795737600,
+      "variant": "v156_full",
+      "simFeesUsd": 0.059608467429670485,
+      "ledgerFeesUsd": 0.05936748651438831,
+      "timeInRange": 0
+    }
+  ],
+  "runtimeSec": 20.998452458,
+  "createdAt": "2026-12-05T20:05:33.001Z"
+}

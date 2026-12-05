@@ -1,0 +1,237 @@
+{
+  "version": 1,
+  "label": "REPLAY",
+  "engineVersion": "earn-1.1.0",
+  "frozenAt": "2026-12-05T20:06:27.222Z",
+  "note": "Agent-mode configuration frozen BEFORE any HOLDOUT-2 run (research/17 §7). engine-1.1 has no tuned parameters; the earn params below only set the pot ledger (staking, mandate) and costs.",
+  "appetite": "balanced",
+  "riskBudgets": {
+    "conservative": {
+      "appetite": "conservative",
+      "worstWeekPctNav": 1,
+      "stressPctNav": 2,
+      "floorUsd": 5,
+      "seMult": 2
+    },
+    "balanced": {
+      "appetite": "balanced",
+      "worstWeekPctNav": 3,
+      "stressPctNav": 6,
+      "floorUsd": 5,
+      "seMult": 2
+    },
+    "aggressive": {
+      "appetite": "aggressive",
+      "worstWeekPctNav": 6,
+      "stressPctNav": 12,
+      "floorUsd": 5,
+      "seMult": 2
+    }
+  },
+  "mandate": {
+    "usdTarget": 0.5,
+    "usdBand": 0.1,
+    "sauceCap": 0.25
+  },
+  "earnParams": {
+    "base": {
+      "horizonSteps": 288,
+      "paths": 2000,
+      "blockLen": 12,
+      "widths": [
+        0.02,
+        0.05,
+        0.1,
+        0.2
+      ],
+      "deployFractions": [
+        0.5,
+        1
+      ],
+      "rangeOrderWidthPct": 0.05,
+      "lambda": 0.5,
+      "bufferUsdFloor": 0.5,
+      "bufferNoiseMult": 3,
+      "reserveFloorUsd": 0,
+      "ewmaHalfLifeSteps": 288
+    },
+    "p2Widths": [
+      0.01,
+      0.02,
+      0.05
+    ],
+    "shDeployFractions": [
+      0.25,
+      0.5
+    ],
+    "includeV156": true,
+    "incentiveHaircut": 0,
+    "stakeIdleHbar": true,
+    "mandate": {
+      "usdTarget": 0.5,
+      "usdBand": 0.1,
+      "sauceCap": 0.25
+    }
+  },
+  "costs": {
+    "base": {
+      "hbar": {
+        "v2Mint": 1.36,
+        "v2MintFee": 1.07,
+        "v2Exit": 1.74,
+        "approve": 1.07,
+        "v1Add": 0.46,
+        "v1Remove": 4.29,
+        "swap": 0.4
+      },
+      "swapFeeRate": 0.0015,
+      "impactBpsPer1kUsd": 2
+    },
+    "p2SwapFeeRate": 0.003,
+    "hbar": {
+      "associate": 1.07,
+      "farmDeposit": 0.5,
+      "farmWithdraw": 0.5,
+      "stakeSetup": 0.01
+    }
+  },
+  "kappaFee": {
+    "v2:2": 0.7,
+    "v2:9": 0.84,
+    "v1:160": 1,
+    "v1:156": 1
+  },
+  "kappaCalibration": {
+    "method": "research/16 §1.5: simulator accounting on the realized path (backtestRules, κ = 1) vs the ledger per-swap fee rule (v2FeesOnSwaps), static bands from a 50/50 pot, rolling 7-day DEV weeks",
+    "weeks": 77,
+    "windowStart": "2026-09-12T00:00:00Z",
+    "lastWeekEnd": "2026-12-04T00:00:00Z",
+    "byVariant": {
+      "p9_w2.4": {
+        "n": 77,
+        "simUsd": 1538.7257906171058,
+        "ledgerUsd": 1246.885317723055,
+        "ratio": 0.8103362700010325,
+        "ratioTune": 0.7900325271697977,
+        "ratioValidate": 0.851816028564933,
+        "weeklyRatioMedian": 0.7977283634691179
+      },
+      "p9_w4.8": {
+        "n": 77,
+        "simUsd": 1255.4590132636156,
+        "ledgerUsd": 1094.8041244417714,
+        "ratio": 0.8720349393133787,
+        "ratioTune": 0.8492863889837351,
+        "ratioValidate": 0.9189869358782177,
+        "weeklyRatioMedian": 0.8771191749637799
+      },
+      "v160_full": {
+        "n": 77,
+        "simUsd": 98.63668700681518,
+        "ledgerUsd": 98.75278379939967,
+        "ratio": 1.001177014314932,
+        "ratioTune": 1.001771973840448,
+        "ratioValidate": 0.9991846091247132,
+        "weeklyRatioMedian": 1.000983559688829
+      },
+      "v156_full": {
+        "n": 77,
+        "simUsd": 10.170681177118293,
+        "ledgerUsd": 10.333144604297019,
+        "ratio": 1.0159737016970143,
+        "ratioTune": 1.0220994096057314,
+        "ratioValidate": 0.9976053309091688,
+        "weeklyRatioMedian": 0.9998987151445847
+      }
+    },
+    "pooledPool9": {
+      "simUsd": 2794.1848038807243,
+      "ledgerUsd": 2341.6894421648276,
+      "ratio": 0.8380581838798046
+    },
+    "file": "data/replay/kappa-fee.json"
+  },
+  "sessionLimits": {
+    "maxInvestigationCalls": 8,
+    "maxRequests": 12,
+    "maxTokensPerRequest": 4096,
+    "maxOutputTokensPerSession": 10000,
+    "maxInputTokensPerRequest": 60000
+  },
+  "maxSessionsPerDay": 24,
+  "maxMemoryCalls": 3,
+  "memoryMode": "full",
+  "triggers": {
+    "heartbeatSec": 21600,
+    "heartbeatSlackSec": 60,
+    "largeMovePct": 3,
+    "ruleExpiringSec": 21600,
+    "nearTieUsd": 0.5,
+    "driftTolerance": 0.05,
+    "onSwitch": true,
+    "onNearTie": true,
+    "onOutOfRange": true,
+    "onLargeMove": true,
+    "onMandateDrift": true,
+    "onEpochChange": true,
+    "onRuleEvents": true,
+    "onAnomaly": true
+  },
+  "cadence": {
+    "cycleSec": 3600,
+    "checkSec": 300,
+    "staticCacheTtl": "1h"
+  },
+  "promptVersion": "be4fe57f020e22d5c3c2e68e43abf287454fd6154f7b72760f5b3d546dc72209",
+  "briefingVersion": "brief-1",
+  "staticPrefixTokens": 6434,
+  "providerDefaults": {
+    "dev": {
+      "provider": "openai-compatible",
+      "model": "openai/gpt-6-luna",
+      "reasoningEffort": "low",
+      "price": {
+        "inputPerMTok": 0.1,
+        "outputPerMTok": 0.5,
+        "cacheReadPerMTok": 0.01,
+        "cacheWritePerMTok": 0.125
+      },
+      "parallelToolCalls": false,
+      "toolChoice": "auto"
+    },
+    "claudeFinal": {
+      "provider": "anthropic",
+      "sonnet": {
+        "model": "claude-sonnet-5-5",
+        "thinking": "between_tools"
+      },
+      "haiku": {
+        "model": "claude-haiku-5-5",
+        "thinking": "disabled"
+      },
+      "toolChoice": "auto"
+    },
+    "budget": {
+      "dailyCapUsd": 5,
+      "runCapUsd": 60
+    }
+  },
+  "dataFloors": {
+    "dev": "2026-09-05T00:00:00Z",
+    "holdout2": "2026-03-01T00:00:00Z"
+  },
+  "windows": {
+    "tune": {
+      "start": "2026-09-12T00:00:00Z",
+      "end": "2026-11-04T00:00:00Z"
+    },
+    "validate": {
+      "start": "2026-11-04T00:00:00Z",
+      "end": "2026-12-04T21:00:00Z"
+    },
+    "holdout2": {
+      "start": "2026-03-08T00:00:00Z",
+      "end": "2026-06-05T00:00:00Z"
+    }
+  }
+}

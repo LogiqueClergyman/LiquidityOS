@@ -44,11 +44,14 @@ const pct = (xs: number[], p: number) => {
   return s.length ? (s[Math.min(s.length - 1, Math.floor(p * s.length))] as number) : Number.NaN;
 };
 const f2 = (x: number) => x.toFixed(2);
+/** --mem: print memory every 2 hourly cycles and abort above this RSS (protects the machine while diagnosing leaks). */
+const MEM_ABORT_BYTES = 6 * 2 ** 30;
 
 async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const days = Number(args[args.indexOf('--days') + 1] ?? 3) || 3;
   const grade7 = args.includes('--grade7');
+  const memWatch = args.includes('--mem');
   const END = START + days * 86_400;
   if (START < DATA_DISCIPLINE_TS || DEV_MIN_DATA_TS < DATA_DISCIPLINE_TS) throw new Error('data discipline: real data only ts ≥ 1788566400');
 
@@ -102,6 +105,12 @@ async function main(): Promise<void> {
       else checks.push(ms);
       if (c) out.push(c);
       if (onGrid && (t - START) % (6 * 3600) === 0) process.stdout.write(`  ${new Date(t * 1000).toISOString()} cycles=${loop.cycleCount} ${((performance.now() - t0) / 1000).toFixed(0)} s\n`);
+      if (onGrid && memWatch && (t - START) % (2 * 3600) === 0) {
+        const m = process.memoryUsage();
+        const gb = (x: number) => (x / 2 ** 30).toFixed(2);
+        process.stdout.write(`  mem ${new Date(t * 1000).toISOString()} rss ${gb(m.rss)} GB heap ${gb(m.heapUsed)} GB external ${gb(m.external)} GB arrayBuffers ${gb(m.arrayBuffers)} GB\n`);
+        if (m.rss > MEM_ABORT_BYTES) throw new Error(`memory guard: rss ${gb(m.rss)} GB > ${gb(MEM_ABORT_BYTES)} GB`);
+      }
     }
     const runMs = performance.now() - t0;
     const g0 = performance.now();

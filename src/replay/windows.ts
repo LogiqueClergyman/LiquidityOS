@@ -209,7 +209,55 @@ export function baseCalendarFirstCandleEnd(firstCandleEnd: number, lastCompleteT
 export const DEV_MIN_DATA_TS: number = BASE_CALENDAR_START;
 export const HOLDOUT_MIN_DATA_TS: number = WARMUP_A.start;
 
-/** The data floor of a replay window: a HOLDOUT-overlapping window → 2026-06-06, any other → 2026-09-05. */
+/**
+ * The data floor of a replay window: a HOLDOUT-overlapping window → 2026-06-06, a HOLDOUT-2-overlapping one →
+ * 2026-03-01, any other → 2026-09-05.
+ */
 export function minDataTsFor(w: Pick<ReplayWindow, 'start' | 'end'>): number {
-  return windowsOverlap(w.start, w.end, HOLDOUT.start, HOLDOUT.end) ? HOLDOUT_MIN_DATA_TS : DEV_MIN_DATA_TS;
+  if (windowsOverlap(w.start, w.end, HOLDOUT.start, HOLDOUT.end)) return HOLDOUT_MIN_DATA_TS;
+  if (windowsOverlap(w.start, w.end, HOLDOUT2.start, HOLDOUT2.end)) return HOLDOUT2_MIN_DATA_TS;
+  return DEV_MIN_DATA_TS;
+}
+
+// ───────────────────────────── agent mode: HOLDOUT-2 (research/17 §7) ─────────────────────────────
+
+/**
+ * AGENT-MODE calendar (research/17 §7; additive — nothing above changes):
+ *   WARMUP_C   2026-03-01 → 03-08          history for the first HOLDOUT-2 decisions (data floor 2026-03-01)
+ *   HOLDOUT2   2026-03-08 00:00 → 06-05 00:00  UNTOUCHED until the final frozen runs, run ONCE per frozen configuration
+ *                                          (engine-1.1 policy, base agent, earn-1.0.0, the LLM agent cheap / Claude).
+ *                                          Its day-7 grades read up to 06-12, before WARMUP_A / HOLDOUT (06-13).
+ * DEV = TUNE + VALIDATE (data floor 2026-09-05); HOLDOUT (-1) was spent on earn-1.0.0.
+ * `assertNotHoldout2` guards every development replay / analysis; the CLI needs `--holdout2` (acknowledgement) and
+ * refuses a second run of the same configuration on HOLDOUT-2 unless `--force-rerun`.
+ */
+export const WARMUP_C: NamedWindow = namedWindow('warmup_c', '2026-03-01T00:00:00Z', '2026-03-08T00:00:00Z', 'history for the first HOLDOUT-2 decisions');
+export const HOLDOUT2: NamedWindow = namedWindow('holdout2', '2026-03-08T00:00:00Z', '2026-06-05T00:00:00Z', 'untouched until the final frozen agent-mode runs (second backward holdout)');
+export const HOLDOUT2_MIN_DATA_TS: number = WARMUP_C.start;
+
+export const AGENT_WINDOWS: Readonly<Record<'tune' | 'validate' | 'holdout2', NamedWindow>> = Object.freeze({ tune: TUNE, validate: VALIDATE, holdout2: HOLDOUT2 });
+
+export class Holdout2Error extends Error {
+  constructor(
+    readonly t0: number,
+    readonly t1: number,
+  ) {
+    super(`[${iso(t0)}, ${iso(t1)}) overlaps the HOLDOUT-2 window [${HOLDOUT2.startIso}, ${HOLDOUT2.endIso}); only the final frozen agent-mode runs may use it (allowHoldout2 / --holdout2)`);
+    this.name = 'Holdout2Error';
+  }
+}
+
+/** Data-discipline guard of HOLDOUT-2: throws Holdout2Error when [t0, t1) overlaps it, unless `allowHoldout2`. */
+export function assertNotHoldout2(t0: number, t1: number, allowHoldout2 = false): void {
+  if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 < t0) throw new Error(`assertNotHoldout2: invalid interval [${t0}, ${t1})`);
+  if (!allowHoldout2 && windowsOverlap(t0, t1, HOLDOUT2.start, HOLDOUT2.end)) throw new Holdout2Error(t0, t1);
+}
+
+/** Agent-mode window by name ('test' = 'validate'); 'holdout2' needs allowHoldout2. */
+export function agentWindowByName(name: string, allowHoldout2 = false): NamedWindow {
+  const key = name === 'test' ? 'validate' : name;
+  const w = (AGENT_WINDOWS as Record<string, NamedWindow | undefined>)[key];
+  if (!w) throw new Error(`unknown agent-mode window "${name}" (${Object.keys(AGENT_WINDOWS).join(' | ')} | test)`);
+  if (w === HOLDOUT2) assertNotHoldout2(HOLDOUT2.start, HOLDOUT2.end, allowHoldout2);
+  return w;
 }
