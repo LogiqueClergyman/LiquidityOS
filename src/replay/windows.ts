@@ -8,6 +8,20 @@
  *
  * All window bounds are hour-aligned; `dataEnd` is the last moment with complete candles AND swaps
  * (grading never reads past it).
+ *
+ * Backfilled caches: the history was later extended backwards (to 2026-06-06) for the earning-mode HOLDOUT
+ * (research/12 §10). When the cache overlaps the HOLDOUT, the base replay calendar still starts on
+ * 2026-09-05 (`BASE_CALENDAR_START`) so `replayWindows` / `historyBounds` keep returning the original
+ * TUNE / TEST windows and never place a window inside the HOLDOUT. `windowsFromBounds` is unchanged.
+ *
+ * Earning-mode windows (research/12 §10), fixed calendar dates (UTC), named exports:
+ *   WARMUP_A  2026-06-06 → 06-13            history for the first holdout decisions
+ *   HOLDOUT   2026-06-13 00:00 → 09-05 00:00 untouched until the final frozen runs (a BACKWARD holdout:
+ *                                            it precedes the development data in time)
+ *   WARMUP_B  2026-09-05 → 09-12
+ *   TUNE      2026-09-12 → 11-04            earning grid search (engine only) — = the base TUNE window
+ *   VALIDATE  2026-11-04 → 12-04 21:00      check the tuned earning params — = the base TEST window (TEST alias)
+ * `assertNotHoldout(t0, t1)` must guard every replay / analysis except the final frozen runs.
  */
 import type { DB } from '../store/db.ts';
 
@@ -78,16 +92,97 @@ export function historyBounds(db: DB): HistoryBounds {
   const lastSwap = q(`SELECT MAX(ts) AS v FROM swaps WHERE pool = 'v2:9'`);
   if (first === null || last9 === null || last160 === null || lastSwap === null) throw new Error('replay: the history cache has no pool-9/pool-160 candles or pool-9 swaps');
   const lastCompleteTs = Math.min(last9, last160, lastSwap);
-  return { firstCandleEnd: first, lastCompleteTs, historyStart: Math.ceil(first / DAY) * DAY, dataEnd: Math.floor(lastCompleteTs / 300) * 300 };
+  const calendarFirst = baseCalendarFirstCandleEnd(first, lastCompleteTs);
+  return { firstCandleEnd: first, lastCompleteTs, historyStart: Math.ceil(calendarFirst / DAY) * DAY, dataEnd: Math.floor(lastCompleteTs / 300) * 300 };
 }
 
 export function replayWindows(db: DB): ReplayWindows {
   const b = historyBounds(db);
-  return windowsFromBounds(b.firstCandleEnd, b.lastCompleteTs);
+  return windowsFromBounds(baseCalendarFirstCandleEnd(b.firstCandleEnd, b.lastCompleteTs), b.lastCompleteTs);
 }
 
 export function windowByName(w: ReplayWindows, name: string): ReplayWindow {
   if (name === 'tune') return w.tune;
-  if (name === 'test') return w.test;
+  if (name === 'test' || name === 'validate') return w.test;
   throw new Error(`unknown replay window "${name}" (tune | test)`);
+}
+
+// ───────────────────────────── earning-mode calendar (research/12 §10) ─────────────────────────────
+
+export interface NamedWindow extends ReplayWindow {
+  /** ISO labels of the bounds (UTC). */
+  startIso: string;
+  endIso: string;
+  use: string;
+}
+
+const isoTs = (s: string): number => {
+  const t = Date.parse(s);
+  if (!Number.isFinite(t)) throw new Error(`invalid ISO date ${s}`);
+  return t / 1000;
+};
+
+function namedWindow(name: string, startIso: string, endIso: string, use: string): NamedWindow {
+  return Object.freeze({ name, start: isoTs(startIso), end: isoTs(endIso), startIso, endIso, use });
+}
+
+export const WARMUP_A: NamedWindow = namedWindow('warmup_a', '2026-06-06T00:00:00Z', '2026-06-13T00:00:00Z', 'history for the first holdout decisions');
+export const HOLDOUT: NamedWindow = namedWindow('holdout', '2026-06-13T00:00:00Z', '2026-09-05T00:00:00Z', 'untouched until the final frozen runs (backward holdout)');
+export const WARMUP_B: NamedWindow = namedWindow('warmup_b', '2026-09-05T00:00:00Z', '2026-09-12T00:00:00Z', 'history for the first TUNE decisions');
+export const TUNE: NamedWindow = namedWindow('tune', '2026-09-12T00:00:00Z', '2026-11-04T00:00:00Z', 'earning grid search (engine only); = the base TUNE window');
+export const VALIDATE: NamedWindow = namedWindow('validate', '2026-11-04T00:00:00Z', '2026-12-04T21:00:00Z', 'check the tuned earning params; = the base TEST window (already seen)');
+/** The base harness's TEST window = VALIDATE (alias). */
+export const TEST: NamedWindow = VALIDATE;
+
+/** First day of the base replay calendar (Day 1 = 2026-09-05 = WARMUP_B start = HOLDOUT end). */
+export const BASE_CALENDAR_START = WARMUP_B.start;
+
+export const EARN_WINDOWS: Readonly<Record<'warmup_a' | 'holdout' | 'warmup_b' | 'tune' | 'validate', NamedWindow>> = Object.freeze({
+  warmup_a: WARMUP_A,
+  holdout: HOLDOUT,
+  warmup_b: WARMUP_B,
+  tune: TUNE,
+  validate: VALIDATE,
+});
+
+/** True if [a0, a1) and [b0, b1) overlap (non-empty intersection). */
+export function windowsOverlap(a0: number, a1: number, b0: number, b1: number): boolean {
+  return Math.min(a1, b1) > Math.max(a0, b0);
+}
+
+export class HoldoutError extends Error {
+  constructor(
+    readonly t0: number,
+    readonly t1: number,
+  ) {
+    super(`[${iso(t0)}, ${iso(t1)}) overlaps the HOLDOUT window [${HOLDOUT.startIso}, ${HOLDOUT.endIso}); only the final frozen runs may use it (allowHoldout)`);
+    this.name = 'HoldoutError';
+  }
+}
+
+/**
+ * Data-discipline guard (research/12 §10): throws HoldoutError when [t0, t1) overlaps the HOLDOUT, unless
+ * `allowHoldout` (the final frozen runs only). Touching bounds are fine (t1 = HOLDOUT.start, t0 = HOLDOUT.end).
+ */
+export function assertNotHoldout(t0: number, t1: number, allowHoldout = false): void {
+  if (!Number.isFinite(t0) || !Number.isFinite(t1) || t1 < t0) throw new Error(`assertNotHoldout: invalid interval [${t0}, ${t1})`);
+  if (!allowHoldout && windowsOverlap(t0, t1, HOLDOUT.start, HOLDOUT.end)) throw new HoldoutError(t0, t1);
+}
+
+/** Earning-mode window by name ('test' = 'validate'); 'holdout' / 'warmup_a' need allowHoldout. */
+export function earnWindowByName(name: string, allowHoldout = false): NamedWindow {
+  const key = name === 'test' ? 'validate' : name;
+  const w = (EARN_WINDOWS as Record<string, NamedWindow | undefined>)[key];
+  if (!w) throw new Error(`unknown earning window "${name}" (${Object.keys(EARN_WINDOWS).join(' | ')} | test)`);
+  if (w === HOLDOUT || w === WARMUP_A) assertNotHoldout(HOLDOUT.start, HOLDOUT.end, allowHoldout);
+  return w;
+}
+
+/**
+ * The base calendar's "first candle end": the cache's own, unless the cache overlaps the HOLDOUT (backfilled
+ * history) — then the calendar starts at BASE_CALENDAR_START (2026-09-05) as before the backfill.
+ */
+export function baseCalendarFirstCandleEnd(firstCandleEnd: number, lastCompleteTs: number): number {
+  if (firstCandleEnd < BASE_CALENDAR_START && windowsOverlap(firstCandleEnd, lastCompleteTs, HOLDOUT.start, HOLDOUT.end)) return BASE_CALENDAR_START;
+  return firstCandleEnd;
 }
