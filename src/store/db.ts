@@ -167,6 +167,37 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX IF NOT EXISTS grades_run ON grades(run_id);
   `,
+  // 6: multi-pool history — liquidity incentives (LARI epochs, V1 farm emissions), V1 reserve/LP snapshots,
+  //    raw incentive API snapshots (audit trail). Additive only; see src/data/incentives.ts and pools.ts.
+  `
+  CREATE TABLE IF NOT EXISTS incentives (
+    pool TEXT NOT NULL,              -- registry key, e.g. 'v2:2', 'v1:156'
+    program TEXT NOT NULL,           -- 'lari' | 'v1farm'
+    epoch INTEGER,                   -- LARI epoch number; NULL for farms
+    start_ts INTEGER NOT NULL,       -- [start_ts, end_ts) in unix s
+    end_ts INTEGER NOT NULL,
+    token TEXT NOT NULL,             -- HTS token id ('0.0.731861') or 'HBAR' (native)
+    amount_raw TEXT NOT NULL,        -- whole-pool amount over the interval, raw units (integer string)
+    decimals INTEGER NOT NULL,
+    rate_per_sec REAL NOT NULL,      -- whole-pool rate, token units per second
+    source TEXT NOT NULL,
+    quality TEXT NOT NULL CHECK (quality IN ('exact', 'reconstructed', 'assumed')),
+    notes TEXT,
+    PRIMARY KEY (pool, program, start_ts, token)
+  );
+  CREATE INDEX IF NOT EXISTS incentives_pool_end ON incentives(pool, end_ts);
+  CREATE TABLE IF NOT EXISTS v1_reserves (
+    pool TEXT NOT NULL, ts INTEGER NOT NULL, block INTEGER NOT NULL,
+    reserve0 TEXT NOT NULL, reserve1 TEXT NOT NULL,
+    lp_supply TEXT,                  -- HTS LP token total supply at the block
+    farm_staked TEXT,                -- LP held by the MasterChef (= staked in the pair's farm)
+    PRIMARY KEY (pool, ts)
+  );
+  CREATE TABLE IF NOT EXISTS incentive_snapshots (
+    source TEXT NOT NULL, hash TEXT NOT NULL, first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL, json TEXT NOT NULL,
+    PRIMARY KEY (source, hash)
+  );
+  `,
 ];
 
 let instance: DB | undefined;

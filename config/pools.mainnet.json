@@ -1,0 +1,77 @@
+{
+  "$comment": "Public metadata of the mainnet pools LiquidityOS reads (READ-ONLY market data). Every id, decimal, orientation, fee and LP share is checked against the chain and the SaucerSwap REST API by verifyRegistryOnChain() (src/data/pools.ts), which scripts/fetch-pools.ts runs before fetching. Orientation: token0/token1 = on-chain pool order (= REST tokenA/tokenB). REST candle close = token1 per token0 in human units. quote = the token prices are expressed in (USDC > HBAR > SAUCE).",
+  "network": "mainnet",
+  "verifiedAt": "2026-12-05",
+  "tokens": {
+    "USDC": { "id": "0.0.456858", "evm": "0x000000000000000000000000000000000006f89a", "symbol": "USDC", "display": "USDC", "decimals": 6, "usdRoute": { "kind": "peg", "usd": 1 } },
+    "WHBAR": { "id": "0.0.1456986", "evm": "0x0000000000000000000000000000000000163b5a", "symbol": "WHBAR", "display": "HBAR", "decimals": 8, "usdRoute": { "kind": "pool", "pool": "v2:9" } },
+    "SAUCE": { "id": "0.0.731861", "evm": "0x00000000000000000000000000000000000b2ad5", "symbol": "SAUCE", "display": "SAUCE", "decimals": 6, "usdRoute": { "kind": "pool", "pool": "v2:2" } }
+  },
+  "masterChef": { "id": "0.0.1077627", "evm": "0x000000000000000000000000000000000010717b" },
+  "pools": [
+    {
+      "key": "v2:9",
+      "kind": "V2",
+      "restId": 9,
+      "contractId": "0.0.3964804",
+      "evm": "0xc5b707348da504e9be1bd4e21525459830e7b11d",
+      "label": "USDC/HBAR 0.15%",
+      "token0": "USDC",
+      "token1": "WHBAR",
+      "quote": "token0",
+      "feeTier": 1500,
+      "feeRate": 0.0015,
+      "tickSpacing": 30,
+      "feeProtocol": 68,
+      "lpShare": 0.75,
+      "lari": true
+    },
+    {
+      "key": "v1:160",
+      "kind": "V1",
+      "restId": 160,
+      "contractId": "0.0.1462797",
+      "evm": "0xdb34c1ef944883f0e5a2fc18b6c1978b088bd31d",
+      "label": "USDC/HBAR V1",
+      "token0": "USDC",
+      "token1": "WHBAR",
+      "quote": "token0",
+      "feeRate": 0.003,
+      "lpShare": 0.8333333333333334,
+      "lpToken": "0.0.1462798",
+      "farmPid": 30
+    },
+    {
+      "key": "v2:2",
+      "kind": "V2",
+      "restId": 2,
+      "contractId": "0.0.3951117",
+      "evm": "0x5fc19c944f1bccf5159e6ae92dc3bf2ff2576b98",
+      "label": "SAUCE/HBAR 0.30%",
+      "token0": "SAUCE",
+      "token1": "WHBAR",
+      "quote": "token1",
+      "feeTier": 3000,
+      "feeRate": 0.003,
+      "tickSpacing": 60,
+      "feeProtocol": 102,
+      "lpShare": 0.8333333333333334,
+      "lari": true
+    },
+    {
+      "key": "v1:156",
+      "kind": "V1",
+      "restId": 156,
+      "contractId": "0.0.1461945",
+      "evm": "0x4a46705176fac8fd5c8061f94a2c44416e7b20e6",
+      "label": "SAUCE/HBAR V1",
+      "token0": "SAUCE",
+      "token1": "WHBAR",
+      "quote": "token1",
+      "feeRate": 0.003,
+      "lpShare": 0.8333333333333334,
+      "lpToken": "0.0.1461946",
+      "farmPid": 29
+    }
+  ]
+}
