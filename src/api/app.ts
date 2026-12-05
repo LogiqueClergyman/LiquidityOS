@@ -11,6 +11,11 @@
  * JSON columns are written by other components and may be missing, partial or malformed: every
  * field is read defensively (num/str/bool helpers; json_extract only behind json_valid).
  *
+ * Earning mode (research/12): runs whose params_json.earning.enabled is true expose agentMode 'earning' (else
+ * 'base'); /api/state adds an `earning` block (pot per pool, idle per asset, attribution, mandate shares vs
+ * limits, incentive epoch, last adjustments, candidate components), /api/marks adds R / incentives / staking /
+ * mandate shares per point, /api/cycles/:id an `earning` drill-down. Read-only: no force-trade endpoint.
+ *
  * Units: cycles.ts / book_marks.ts are unix seconds and are returned as-is (`ts`). Columns stored
  * in milliseconds (receipts, actions, schedules, llm_calls) are returned as `*Ms`; runs and
  * grades timestamps are normalized to ms with a seconds/milliseconds heuristic.
@@ -26,6 +31,7 @@ import { TESTNET } from '../config/constants.ts';
 import { env, ROOT, type Env } from '../config/env.ts';
 import { DEFAULT_POLICY, policyLimits } from '../policy/config.ts';
 import { getState, setState, type DB } from '../store/db.ts';
+import { agentModeOf, EARN_LABEL, earnCycleView, earnStateView, paramsEarning } from './earn-view.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Options, labels
@@ -740,6 +746,7 @@ export function calibration(rows: Row[]) {
 const RUN_SELECT = `
 SELECT r.id, r.mode, r.label, r.created_at, r.window_start, r.window_end, r.status,
   (r.report_json IS NOT NULL AND r.report_json <> '') AS has_report,
+  CASE WHEN json_valid(r.params_json) THEN json_extract(r.params_json, '$.earning.enabled') END AS earning_enabled,
   (SELECT COUNT(*) FROM cycles c WHERE c.run_id = r.id) AS n_cycles,
   (SELECT COUNT(*) FROM cycles c WHERE c.run_id = r.id AND c.action = 'EXECUTE') AS n_executed,
   (SELECT COUNT(*) FROM grades g WHERE g.run_id = r.id) AS n_graded,
@@ -754,10 +761,12 @@ SELECT r.id, r.mode, r.label, r.created_at, r.window_start, r.window_end, r.stat
            (SELECT unmanaged_nav_usd FROM cycles c WHERE c.run_id = r.id ORDER BY seq DESC LIMIT 1)) AS last_unmanaged
 FROM runs r`;
 
-function modeLabels(mode: string | null): string[] {
-  if (mode === 'live') return [LABELS.shadow, LABELS.live];
-  if (mode && mode.startsWith('replay')) return [LABELS.replay];
-  return [];
+function modeLabels(mode: string | null, earning = false): string[] {
+  const out: string[] = [];
+  if (mode === 'live') out.push(LABELS.shadow, LABELS.live);
+  else if (mode && mode.startsWith('replay')) out.push(LABELS.replay);
+  if (earning) out.push(EARN_LABEL);
+  return out;
 }
 
 function runSummary(r: Row) {
@@ -765,10 +774,13 @@ function runSummary(r: Row) {
   const hold = num(r.last_hold);
   const unmanaged = num(r.last_unmanaged);
   const mode = str(r.mode);
+  const earning = num(r.earning_enabled) === 1 || r.earning_enabled === true;
   return {
     id: str(r.id),
     mode,
-    labels: modeLabels(mode),
+    agentMode: earning ? ('earning' as const) : ('base' as const),
+    earning,
+    labels: modeLabels(mode, earning),
     label: str(r.label),
     status: str(r.status),
     createdAtMs: toMs(r.created_at),
@@ -979,7 +991,8 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
   // ---- state ----
   app.get('/api/state', (c) => {
     const nowMs = now();
-    const run = latestLiveRun();
+    const runParam = c.req.query('run');
+    const run = runParam && runParam !== 'live' ? runById(runParam) : latestLiveRun();
     const runId = run ? str(run.id) : null;
     const params = obj(redact(parseJson(run?.params_json)));
     const latest = runId ? (db.prepare('SELECT * FROM cycles WHERE run_id = ? ORDER BY seq DESC LIMIT 1').get(runId) as Row | undefined) : undefined;
@@ -1019,7 +1032,19 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
     // Position: latest mark state, else the latest cycle's snapshot book.
     const markState = parseJson(mark?.state_json);
     const S = num(navSrc?.s) ?? num(latest?.s);
-    const position = positionView(markState, S, mark?.in_range) ?? positionView(parseJson(latest?.snapshot_json), num(latest?.s), null);
+    const agentMode = agentModeOf(params);
+    const earning = runId && agentMode === 'earning' ? earnStateView(db, runId, params, nowMs) : null;
+    // (an earning mark state is a PortfolioLedgerState, not a BookState: never read it as a base book)
+    const position = !earning
+      ? (positionView(markState, S, mark?.in_range) ?? positionView(parseJson(latest?.snapshot_json), num(latest?.s), null))
+      : {
+            kind: 'EARNING_POT',
+            description: earning.pools.length ? earning.pools.map((p) => `${p.pool} ${p.kind === 'V2' ? 'range' : 'full range'} $${Math.round(p.valueUsd)}${p.inRange ? '' : ' (out of range)'}`).join(' · ') : 'All idle',
+            inRange: earning.pools.filter((p) => p.kind === 'V2').every((p) => p.inRange),
+            priceUsd: S,
+          valueUsd: earning.navUsd,
+          costsUsd: earning.attribution.costsUsd,
+        };
 
     const evaluation = obj(parseJson(latest?.evaluation_json));
     const chosen = str(latest?.chosen);
@@ -1057,12 +1082,14 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
     return c.json({
       labels: LABELS,
       nowMs,
+      mode: agentMode,
       paused: getState(db, 'paused') === '1',
       accounts: accounts(),
       run: run
         ? {
             id: runId,
             mode: str(run.mode),
+            agentMode,
             label: str(run.label),
             status: str(run.status),
             createdAtMs: toMs(run.created_at),
@@ -1096,6 +1123,7 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
       policy: policyView(policyRaw),
       policyLimits: limitsFor(params),
       rail: railView(parseJson(latest?.rail_json)),
+      ...(earning ? { earning } : {}),
       pendingSchedules: pending,
       llm: {
         day,
@@ -1239,7 +1267,7 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
 
     return c.json({
       cycle: cycleSummary(summary),
-      run: run ? { id: str(run.id), mode: str(run.mode), label: str(run.label), labels: modeLabels(str(run.mode)) } : null,
+      run: run ? { id: str(run.id), mode: str(run.mode), agentMode: agentModeOf(parseJson(run.params_json)), label: str(run.label), labels: modeLabels(str(run.mode), paramsEarning(parseJson(run.params_json))) } : null,
       snapshot: parseJson(r.snapshot_json),
       engine: meta,
       candidates: rows,
@@ -1251,6 +1279,7 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
       counterfactual,
       receipts,
       actions,
+      ...(str(evaluation.engineVersion) === 'earn-1.0.0' ? { earning: earnCycleView(evaluation, parseJson(r.decision_json), chosen) } : {}),
     });
   };
   app.get('/api/cycles/:id', cycleDetail);
@@ -1274,14 +1303,19 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
       .prepare('SELECT COUNT(*) AS n, MIN(ts) AS first_ts, MAX(ts) AS last_ts, AVG(in_range) AS in_range, MAX(fees_usd) AS fees, MAX(costs_usd) AS costs FROM book_marks WHERE run_id = ?')
       .get(runId) as Row;
     const total = num(agg.n) ?? 0;
+    const earningRun = paramsEarning(parseJson(sel.run.params_json));
     // Stride sampling that always keeps the first and the last point: ≤ target points.
     const step = total <= target ? 1 : Math.ceil((total - 1) / (target - 1));
+    const ex = (path: string, as: string) => `CASE WHEN json_valid(state_json) THEN json_extract(state_json, '${path}') END AS ${as}`;
+    const earnCols = earningRun
+      ? `, ${ex('$.mark.R', 'e_r')}, ${ex('$.mark.incentivesUsd', 'e_inc')}, ${ex('$.mark.stakingUsd', 'e_stk')}, ${ex('$.mark.mandate.usdShare', 'e_usd')}, ${ex('$.mark.mandate.sauceShare', 'e_sauce')}, ${ex('$.mark.mandate.ok', 'e_mok')}`
+      : '';
     const rows = db
       .prepare(
         `WITH m AS (
-           SELECT ts, s, nav_usd, hold_nav_usd, unmanaged_nav_usd, fees_usd, costs_usd, in_range, ROW_NUMBER() OVER (ORDER BY ts) AS rn
+           SELECT ts, s, nav_usd, hold_nav_usd, unmanaged_nav_usd, fees_usd, costs_usd, in_range${earnCols}, ROW_NUMBER() OVER (ORDER BY ts) AS rn
            FROM book_marks WHERE run_id = ?)
-         SELECT ts, s, nav_usd, hold_nav_usd, unmanaged_nav_usd, fees_usd, costs_usd, in_range FROM m
+         SELECT ts, s, nav_usd, hold_nav_usd, unmanaged_nav_usd, fees_usd, costs_usd, in_range${earningRun ? ', e_r, e_inc, e_stk, e_usd, e_sauce, e_mok' : ''} FROM m
          WHERE ((rn - 1) % ?) = 0 OR rn = ? ORDER BY ts`,
       )
       .all(runId, step, total) as Row[];
@@ -1295,7 +1329,8 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
     return c.json({
       runId,
       mode,
-      labels: modeLabels(mode),
+      ...(earningRun ? { agentMode: 'earning' } : {}),
+      labels: modeLabels(mode, earningRun),
       total,
       step,
       points: rows.map((r) => ({
@@ -1307,6 +1342,9 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
         feesUsd: num(r.fees_usd),
         costsUsd: num(r.costs_usd),
         inRange: bool(r.in_range),
+        ...(earningRun
+          ? { r: num(r.e_r), incentivesUsd: num(r.e_inc), stakingUsd: num(r.e_stk), usdShare: num(r.e_usd), sauceShare: num(r.e_sauce), mandateOk: bool(r.e_mok) }
+          : {}),
       })),
       events,
       summary: total ? { firstTs: num(agg.first_ts), lastTs: num(agg.last_ts), inRangeShare: num(agg.in_range), maxFeesUsd: num(agg.fees), maxCostsUsd: num(agg.costs) } : null,

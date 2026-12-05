@@ -22,6 +22,7 @@
       <span class="badge b-live" title="Real transactions on Hedera testnet. Testnet balances are economically meaningless; only the transactions are evidence.">LIVE TESTNET</span>
       <span class="badge b-shadow" title="A $2,000 paper book valued in USD against the real mainnet SaucerSwap HBAR/USDC pool (pool 9). Paper results, not profit.">MAINNET SHADOW (PAPER)</span>
       <span class="badge b-replay" title="Walk-forward replay of the same agent loop over mainnet history. Simulated results, not profit.">REPLAY</span>
+      <span class="badge b-mode" id="mode-badge" hidden title="Earning mode is a run parameter (EARNING_MODE=1 / --earning on the worker; replays: the CLI). Read-only here: the dashboard cannot switch it.">EARNING MODE</span>
       <span class="badge b-paused" id="paused-badge" hidden title="Emergency pause is active: no new actions are taken.">PAUSED</span>
     </div>
     <div class="status">
@@ -32,6 +33,7 @@
 
   <nav class="sections" aria-label="Sections">
     <a href="#overview">Overview</a>
+    <a href="#earning" id="earning-nav" hidden>Earning mode</a>
     <a href="#candidates">Candidates</a>
     <a href="#live-chart">Paper NAV</a>
     <a href="#timeline">Timeline</a>
@@ -55,6 +57,17 @@
         <header><h2>Guardrails &amp; co-sign</h2><span class="chip c-live">LIVE TESTNET</span></header>
         <div class="body"></div>
       </article>
+    </section>
+
+    <section id="earning" class="card wide" hidden>
+      <header>
+        <h2>Earning mode <span class="muted small">(one pot across pools 9 · V1 160 · 2 · V1 156, owner mandate)</span></h2>
+        <div class="row gap">
+          <span class="chip c-earning" id="earning-toggle" title="Set by the run (EARNING_MODE=1 / --earning); read-only on this page">EARNING MODE: ON</span>
+          <span class="chip c-shadow">MAINNET SHADOW (PAPER)</span>
+        </div>
+      </header>
+      <div class="body"></div>
     </section>
 
     <section id="candidates" class="card wide">

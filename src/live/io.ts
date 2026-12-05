@@ -11,14 +11,17 @@ import { TESTNET } from '../config/constants.ts';
 import { mirrorFor, readChainlinkHbarUsd } from '../data/readers.ts';
 import { AgentKitRoute } from '../adapters/agentkit/route.ts';
 import { executeMirror, railSnapshot } from '../exec/mirror.ts';
+import { executePortfolioMirror, portfolioRailSnapshot } from '../exec/mirror-portfolio.ts';
 import { buildReceiptSubmitTx, publishReceipt } from '../ledger/receipts.ts';
 import { sha256Hex } from '../lib/hash.ts';
 import type { MirrorClient } from '../lib/mirror.ts';
 import { DEFAULT_POLICY, type PolicyConfig } from '../policy/config.ts';
 import { getState, type DB } from '../store/db.ts';
 import { proposeTopUp } from '../treasury/schedule.ts';
+import type { PortfolioRail } from '../venues/portfolio-rail.ts';
 import type { SaucerSwapRail } from '../venues/saucerswap.ts';
 import type { ExecuteVia, LiveIO, PublishOutcome } from './hooks.ts';
+import type { EarnLiveIO } from './hooks-earn.ts';
 import { GRADE_MAX_BYTES } from './hooks.ts';
 import { lookupTx } from './reconcile.ts';
 
@@ -126,6 +129,40 @@ export function networkLiveIO(o: NetworkIOOptions): LiveIO {
       if (o.dryRun) noSubmit('publish an HCS grade');
       if (!o.topicId) throw new Error('HCS_TOPIC_ID is not set: cannot publish grades');
       return publishGradeMessage(o.client, o.topicId, json, { db: o.db, decisionId, cycle, mirror: testnetMirror, waitMs: o.hcsWaitMs ?? 10_000 });
+    },
+  };
+}
+
+export interface NetworkEarnIOOptions extends NetworkIOOptions {
+  /** The earning-mode testnet rail across the four pool twins (built on the same SaucerSwapRail / Executor). */
+  portfolioRail: PortfolioRail;
+}
+
+/** `LiveIO` + the portfolio rail (earning mode). Dry-run: the portfolio submit throws before building anything. */
+export function networkEarnLiveIO(o: NetworkEarnIOOptions): EarnLiveIO {
+  const base = networkLiveIO(o);
+  return {
+    ...base,
+    portfolioRailSnapshot: () => portfolioRailSnapshot(o.portfolioRail),
+    async executePortfolioMirror(plan, decisionId, x = {}) {
+      if (o.dryRun) throw new Error('DRY_RUN: refusing to execute a portfolio rail plan');
+      const via = x.via ?? o.via ?? 'agentkit';
+      const agentKit =
+        via === 'agentkit'
+          ? new AgentKitRoute({
+              exec: o.rail.exec,
+              hotId: o.rail.hotId,
+              hotEvm: o.rail.hotEvm,
+              policy: x.policy ?? o.policy ?? DEFAULT_POLICY,
+              isPaused: () => getState(o.db, 'paused') === '1',
+            })
+          : undefined;
+      return executePortfolioMirror(o.portfolioRail, plan, decisionId, {
+        ...(o.log ? { log: o.log } : {}),
+        ...(o.evidenceExtra ? { evidenceExtra: o.evidenceExtra } : {}),
+        via,
+        ...(agentKit ? { agentKit } : {}),
+      });
     },
   };
 }

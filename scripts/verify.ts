@@ -10,6 +10,10 @@
  * engine re-run (every candidate score), candidate set hash, chosen ∈ vetted set, policy gate recomputed
  * from its stored inputs, prompt / output hashes, transactions on the mirror node.
  * It does NOT re-run the LLM (the API has no sampling controls); only the stored prompt/output hashes.
+ * EARNING MODE receipts (engineVersion earn-1.0.0) dispatch to src/verify/verify-earn.ts: earning snapshot hash
+ * (full, or a compact replay reference rebuilt with HistoricalPortfolioSource), earnSeed, the earning engine re-run,
+ * the adjustments re-derived from the stored raw model output and the ADJUSTED evaluation re-run, and the vetted
+ * choice against the evaluation the decision was validated on.
  *
  * Needs no secrets: the topic and hot account come from --topic / .env / config/testnet.accounts.json.
  */

@@ -30,18 +30,15 @@ import { ENGINE_VERSION, evaluate } from '../engine/evaluate.ts';
 import { roundReceiptNumber, ReceiptSchema, verifyReceiptHash, type Receipt } from '../ledger/receipts.ts';
 import { canonicalJson, hashObject, sha256Hex } from '../lib/hash.ts';
 import { livePreDecision, type LivePreInputs } from '../live/hooks.ts';
-import { lookupTx, mirrorTxIdOf, type MirrorGet } from '../live/reconcile.ts';
+import { lookupTx, mirrorTxIdOf } from '../live/reconcile.ts';
 import { policyConfig, type PolicyConfig } from '../policy/config.ts';
 import { formatPolicy, type PreDecisionResult } from '../policy/gate.ts';
 import type { DB } from '../store/db.ts';
+import { EARN_ENGINE_VERSION } from '../earn/contract.ts';
+import { Checks, errMsg, parse, sameNum, short, viaJson, type CycleRow, type StoredDecision, type VerifyCheck, type VerifyDeps } from './common.ts';
+import { earnEngineChecks } from './verify-earn.ts';
 
-export type CheckStatus = 'PASS' | 'FAIL' | 'SKIP' | 'INFO';
-
-export interface VerifyCheck {
-  name: string;
-  status: CheckStatus;
-  detail: string;
-}
+export type { CheckStatus, VerifyCheck, VerifyDeps } from './common.ts';
 
 export interface VerifyReport {
   target: string;
@@ -52,73 +49,6 @@ export interface VerifyReport {
   /** No FAIL among the checks. */
   pass: boolean;
 }
-
-export interface VerifyDeps {
-  /** DB with cycles / receipts / runs (the API's store). */
-  db: DB;
-  /** Testnet mirror (topic messages, transactions). Required for `verifyReceiptSeq` and tx checks. */
-  mirror?: MirrorGet;
-  topicId?: string;
-  /** Expected HCS payer (the hot account, whose key is the topic submit key). */
-  expectedPayer?: string;
-  /** History cache for compact replay snapshots (default: db). */
-  historyDb?: DB;
-}
-
-interface CycleRow {
-  id: string;
-  run_id: string;
-  seq: number;
-  ts: number;
-  s: number;
-  snapshot_hash: string;
-  snapshot_json: string;
-  evaluation_json: string;
-  decision_json: string | null;
-  policy_json: string | null;
-  rail_json: string | null;
-  chosen: string;
-  action: string;
-  nav_usd: number;
-  receipt_seq: number | null;
-}
-
-interface StoredDecision {
-  source?: string;
-  provider?: string;
-  model?: string;
-  promptHash?: string;
-  outputHash?: string;
-  rawText?: string;
-  prompt?: { system?: string; user?: string };
-  output?: { action?: string; candidateId?: string };
-  receipt?: Receipt;
-}
-
-class Checks {
-  readonly list: VerifyCheck[] = [];
-  add(name: string, status: CheckStatus, detail: string): void {
-    this.list.push({ name, status, detail });
-  }
-  ok(name: string, cond: boolean, pass: string, fail: string): boolean {
-    this.add(name, cond ? 'PASS' : 'FAIL', cond ? pass : fail);
-    return cond;
-  }
-}
-
-const short = (h: string | undefined | null, n = 12): string => (h ? `${h.slice(0, n)}…` : '∅');
-const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-const parse = <T>(s: string | null | undefined): T | null => {
-  if (typeof s !== 'string') return null;
-  try {
-    return JSON.parse(s) as T;
-  } catch {
-    return null;
-  }
-};
-/** Same encoding as the stored evaluation (NaN / ±Infinity → null). */
-const viaJson = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
-const sameNum = (a: number | null | undefined, b: number | null | undefined): boolean => (a ?? null) === (b ?? null);
 
 /** Which parts of a rebuilt market disagree with the stored compact summary (diagnostics only). */
 function marketSummaryDiff(m: MarketInputs, s: CompactSnapshot['marketSummary'] | undefined): string[] {
@@ -267,6 +197,15 @@ async function cycleChecks(deps: VerifyDeps, c: CycleRow, r: Receipt, checks: Ch
 
   // --- snapshot
   const snapRaw = parse<Record<string, unknown>>(c.snapshot_json);
+
+  // EARNING MODE cycles (receipt engineVersion earn-1.0.0): snapshot, seed, earning engine, adjustments, vetted choice.
+  if (r.engineVersion === EARN_ENGINE_VERSION || snapRaw?.engineVersion === EARN_ENGINE_VERSION) {
+    const earn = await earnEngineChecks(deps, c, r, checks, { snapRaw, decision, storedEvaluationJson: c.evaluation_json });
+    policyChecks(db, c, r, checks, policyJson, earn.replayMarket, snapRaw);
+    hashChecks(decision, r, checks);
+    await txChecks(deps, r, rail, checks);
+    return;
+  }
   let full: FullSnapshot | null = null;
   let snapshotOk = false;
   if (!snapRaw) checks.add('snapshot', 'FAIL', 'snapshot_json is not JSON');
@@ -386,6 +325,21 @@ async function cycleChecks(deps: VerifyDeps, c: CycleRow, r: Receipt, checks: Ch
     checks.ok('vetted set', issues.length === 0, `${r.chosen} is feasible and beats HOLD by $${s && hold ? (s.score - hold.score).toFixed(4) : '?'} > buffer $${ev.bufferUsd.toFixed(4)}${shownNote}`, issues.join('; '));
   }
 
+  policyChecks(db, c, r, checks, policyJson, full?.market ?? null, snapRaw);
+  hashChecks(decision, r, checks);
+  await txChecks(deps, r, rail, checks);
+}
+
+/** Pre-decision gate recomputed from its stored inputs + the executor verdict → the receipt's policy string. */
+function policyChecks(
+  db: DB,
+  c: CycleRow,
+  r: Receipt,
+  checks: Checks,
+  policyJson: (CyclePolicyJson & { pre: PreDecisionResult & { inputs?: LivePreInputs } }) | null,
+  replayMarket: MarketInputs | null,
+  snapRaw: Record<string, unknown> | null,
+): void {
   // --- policy
   const pol = runPolicy(db, c.run_id);
   if (!policyJson) checks.add('policy', 'FAIL', 'policy_json missing');
@@ -404,8 +358,8 @@ async function cycleChecks(deps: VerifyDeps, c: CycleRow, r: Receipt, checks: Ch
         how = 'the gate inputs were unavailable: fail-closed record (no new action)';
       }
     } else if (policyJson.inputs === 'synthetic-replay') {
-      if (full) {
-        pre = replayPreDecision(c.ts, full.market, lastActionTs, pol.policy);
+      if (replayMarket) {
+        pre = replayPreDecision(c.ts, replayMarket, lastActionTs, pol.policy);
         how = 'replay gate recomputed (synthetic live inputs; cooldown from the run)';
       }
     } else if (policyJson.inputs === 'data-failure') {
@@ -428,6 +382,11 @@ async function cycleChecks(deps: VerifyDeps, c: CycleRow, r: Receipt, checks: Ch
     }
   }
 
+}
+
+/** promptHash / outputHash / model of the stored decision step vs the receipt. */
+function hashChecks(decision: StoredDecision, r: Receipt, checks: Checks): void {
+  const src = decision.source ?? '?';
   // --- prompt / output hashes
   if (src === 'untriggered' || src === 'no-evaluation') {
     checks.ok('prompt/output hashes', r.promptHash === '' && r.outputHash === '' && r.model === 'none', `decision step not run (${src}): the engine HOLD stands; receipt carries empty hashes`, `decision step not run but the receipt carries hashes/model (${short(r.promptHash)}, ${r.model})`);
@@ -441,7 +400,10 @@ async function cycleChecks(deps: VerifyDeps, c: CycleRow, r: Receipt, checks: Ch
     checks.ok('model', r.model === decision.model, `${r.model}`, `receipt model ${r.model} ≠ stored ${decision.model ?? '?'}`);
   }
   checks.add('LLM call', 'INFO', 'not re-run: the model API has no sampling controls, so only the stored prompt and output hashes are verified');
+}
 
+/** Receipt tx ids = the rail record; each found on the mirror node with the recorded result. */
+async function txChecks(deps: VerifyDeps, r: Receipt, rail: CycleRailJson | null, checks: Checks): Promise<void> {
   // --- transactions
   const railTx = rail?.txs.map((x) => x.txId) ?? [];
   if (r.txIds.length === 0) {

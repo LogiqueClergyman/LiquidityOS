@@ -930,6 +930,207 @@
     );
   }
 
+
+  // -------------------------------------------------------------------------------------------
+  // Earning mode (research/12): one pot across four pools — shown only when the run is earning
+  // -------------------------------------------------------------------------------------------
+
+  const ASSET_LIST = ['USDC', 'HBAR', 'SAUCE'];
+
+  function shareMeter(value, lo, hi, cap) {
+    const pct = (x) => `${Math.max(0, Math.min(100, x * 100)).toFixed(1)}%`;
+    const m = el('div', { class: 'meter', title: 'band = allowed range; bar = current share' });
+    if (isNum(lo) && isNum(hi)) m.append(el('div', { class: 'band', style: `left:${pct(lo)};width:${pct(hi - lo)}` }));
+    if (isNum(cap)) m.append(el('div', { class: 'band', style: `left:0;width:${pct(cap)}` }));
+    if (isNum(value)) m.append(el('div', { class: 'val', style: `left:${pct(value)}` }));
+    return m;
+  }
+
+  function earnCandidateTable(rows) {
+    const score = (c) => (isNum(c.score) ? c.score : -1e18);
+    const feasible = rows.filter((c) => c.feasible === true).sort((a, b) => score(b) - score(a));
+    const pick = [];
+    for (const c of rows) if ((c.isHold || c.isBest || c.isChosen) && !pick.includes(c)) pick.push(c);
+    for (const c of feasible) {
+      if (pick.length >= 12) break;
+      if (!pick.includes(c)) pick.push(c);
+    }
+    pick.sort((a, b) => score(b) - score(a));
+    const trs = pick.map((c) => {
+      const comp = objOr(c.components);
+      const md = objOr(c.mandate);
+      const cls = [c.isBest ? 'r-best' : '', c.isHold ? 'r-hold' : '', c.isChosen ? 'r-chosen' : '', c.feasible === false ? 'r-infeasible' : ''].filter(Boolean).join(' ');
+      return el(
+        'tr',
+        { class: cls || null },
+        td(
+          el(
+            'span',
+            {},
+            el('span', { class: 'mono' }, c.id),
+            c.isBest ? el('span', { class: 'tag t-best' }, '★ BEST') : null,
+            c.isHold ? el('span', { class: 'tag t-hold' }, 'HOLD') : null,
+            c.isChosen ? el('span', { class: 'tag t-chosen' }, '✓ APPLIED') : null,
+          ),
+        ),
+        td(fmtNum(c.score, 2), 'num'),
+        td(c.isHold ? el('span', { class: 'muted' }, '0') : el('span', { class: signClass(c.dHoldUsd) }, fmtSignedUsd(c.dHoldUsd)), 'num'),
+        td(fmtUsd(comp.feesUsd), 'num'),
+        td(fmtUsd(comp.incentivesUsd), 'num'),
+        td(fmtUsd(comp.stakingUsd), 'num'),
+        td(fmtSignedUsd(comp.priceEffectUsd), 'num'),
+        td(fmtSignedUsd(c.cvar5RelPnlUsd), 'num'),
+        td(fmtPct(c.pExit, 0), 'num'),
+        td(`${fmtPct(md.usdShare, 0)} / ${fmtPct(md.sauceShare, 0)}`, 'num'),
+        td(fmtUsd(c.switchCostUsd), 'num'),
+      );
+    });
+    return table(
+      [
+        { label: 'Candidate (HBAR/USDC + SAUCE/HBAR)' },
+        { label: 'Score', num: true, title: 'mean − λ·CVaR penalty (USD over the horizon, after costs)' },
+        { label: 'Δ vs HOLD', num: true },
+        { label: 'Fees', num: true, title: 'Expected swap fees (USD)' },
+        { label: 'Incentives', num: true, title: 'Expected LARI / farm rewards after the haircut (USD)' },
+        { label: 'Staking', num: true, title: 'Expected native staking on idle HBAR (USD)' },
+        { label: 'Price effect', num: true, title: 'LVR, SAUCE-vs-HBAR and costs vs the benchmark (USD)' },
+        { label: 'CVaR 5%', num: true },
+        { label: 'P(exit)', num: true },
+        { label: 'USD / SAUCE share', num: true, title: 'Target state shares (mandate)' },
+        { label: 'Switch cost', num: true },
+      ],
+      trs,
+    );
+  }
+
+  function renderEarning(s) {
+    const sec = $('#earning');
+    const nav = $('#earning-nav');
+    const badge = $('#mode-badge');
+    const on = s && s.mode === 'earning' && s.earning;
+    if (badge) {
+      badge.hidden = !s || !s.run;
+      badge.textContent = on ? 'EARNING MODE: ON' : 'EARNING MODE: OFF';
+      badge.classList.toggle('off', !on);
+    }
+    if (nav) nav.hidden = !on;
+    if (!sec) return;
+    sec.hidden = !on;
+    if (!on) return;
+    const e = s.earning;
+    const b = bodyOf('earning');
+    b.replaceChildren();
+    const prices = objOr(e.prices);
+    b.append(
+      el(
+        'p',
+        { class: 'table-note', style: 'margin:0 0 10px' },
+        'MAINNET SHADOW (PAPER): one paper pot valued on the real mainnet path; figures are paper results, not profit. ',
+        `HBAR ${fmtPrice(prices.S)} · SAUCE/HBAR ${fmtNum(prices.R, 5)} · SAUCE ${isNum(prices.sauceUsd) ? `$${prices.sauceUsd.toPrecision(4)}` : '—'}`,
+        isNum(e.asOf) ? ` · marked ${fmtAgo(e.asOf)}` : '',
+        '. The mode is a run parameter (read-only here).',
+      ),
+    );
+
+    // Pot per pool
+    const pools = arr(e.pools);
+    const poolRows = pools.map((p) => {
+      const band = p.band ? `${fmtNum(p.band.low, 6)} – ${fmtNum(p.band.high, 6)} (±${fmtPct(p.band.halfWidthPct, 1)})` : 'full range';
+      const amts = objOr(p.amounts);
+      return el(
+        'tr',
+        {},
+        td(el('span', {}, el('span', { class: 'mono' }, strOr(p.pool)), el('span', { class: 'desc' }, strOr(p.name, '')))),
+        td(fmtUsd(p.valueUsd), 'num'),
+        td(isNum(e.navUsd) && e.navUsd > 0 && isNum(p.valueUsd) ? fmtPct(p.valueUsd / e.navUsd, 0) : '—', 'num'),
+        td(band),
+        td(p.inRange === true ? pill('IN RANGE', 'p-in') : p.inRange === false ? pill('OUT OF RANGE', 'p-out') : '—'),
+        td(p.staked === true ? 'farm' : p.staked === false ? 'not staked' : '—'),
+        td(ASSET_LIST.filter((a) => isNum(amts[a]) && amts[a] > 0).map((a) => `${fmtNum(amts[a], a === 'USDC' ? 2 : 0)} ${a}`).join(' + ') || '—'),
+      );
+    });
+    b.append(
+      el('h3', { style: 'margin:0 0 6px;font-size:13px' }, 'Pot per pool'),
+      poolRows.length
+        ? table([{ label: 'Pool' }, { label: 'Value', num: true }, { label: 'Share', num: true }, { label: 'Band (pool price units)' }, { label: 'Range' }, { label: 'Farm' }, { label: 'Tokens' }], poolRows)
+        : empty('No pool position', 'The whole pot is idle (staked HBAR / USDC / SAUCE).'),
+    );
+
+    // Idle, attribution, mandate + epoch
+    const idle = objOr(e.idle);
+    const acc = objOr(e.accrued);
+    const at = objOr(e.attribution);
+    const md = objOr(e.mandate);
+    const inc = objOr(e.incentives);
+    const adj = e.lastAdjustments;
+    const grid = el('div', { class: 'earn-grid', style: 'margin-top:14px' });
+    grid.append(
+      el(
+        'div',
+        {},
+        el('h3', {}, 'Idle per asset'),
+        dl([
+          ['USDC', fmtNum(idle.USDC, 2)],
+          ['HBAR', `${fmtNum(idle.HBAR, 0)}${idle.hbarStaked ? ' (natively staked)' : ''}`],
+          ['SAUCE', fmtNum(idle.SAUCE, 0)],
+          ['Idle value', fmtUsd(idle.valueUsd)],
+          ['Accrued (uncollected)', fmtUsd(acc.valueUsd)],
+        ]),
+      ),
+      el(
+        'div',
+        {},
+        el('h3', {}, 'Attribution (lifetime, paper)'),
+        dl([
+          ['Swap fees', fmtUsd(at.feesUsd)],
+          ['Incentives (LARI, farms)', fmtUsd(at.incentivesUsd)],
+          ['Native staking', fmtUsd(at.stakingUsd)],
+          ['Costs paid', fmtUsd(at.costsUsd)],
+          ['Switches', isNum(at.switches) ? String(at.switches) : '—'],
+          ['vs hold · vs unmanaged', el('span', {}, signed(e.vsHoldUsd), ' · ', signed(e.vsUnmanagedUsd))],
+        ]),
+      ),
+      el(
+        'div',
+        {},
+        el('h3', {}, 'Owner mandate'),
+        el('div', { class: 'small' }, `USD share ${fmtPct(md.usdShare, 1)} (allowed ${fmtPct(md.usdLow, 0)} – ${fmtPct(md.usdHigh, 0)})`),
+        shareMeter(md.usdShare, md.usdLow, md.usdHigh, null),
+        el('div', { class: 'small', style: 'margin-top:6px' }, `SAUCE share ${fmtPct(md.sauceShare, 1)} (cap ${fmtPct(md.sauceCap, 0)})`),
+        shareMeter(md.sauceShare, null, null, md.sauceCap),
+        el('div', { style: 'margin-top:6px' }, md.ok === false ? pill('MANDATE DRIFT', 'p-out') : md.ok === true ? pill('WITHIN MANDATE', 'p-in') : '—'),
+        el('h3', { style: 'margin-top:12px' }, 'Incentive epoch'),
+        dl([
+          ['LARI epoch', isNum(inc.epoch) ? String(inc.epoch) : '—'],
+          ['Next epoch in', isNum(inc.secondsToNextEpoch) ? fmtDuration(inc.secondsToNextEpoch) : '—'],
+          [
+            'Last adjustments',
+            adj && adj.adjustments
+              ? `${Object.entries(adj.adjustments)
+                  .map(([k, v]) => `${k} ${Array.isArray(v) ? v.join('/') : v}`)
+                  .join(', ')} (cycle ${adj.seq ?? '?'}${adj.reason ? `: ${adj.reason}` : ''})`
+              : 'none',
+          ],
+        ]),
+      ),
+    );
+    b.append(grid);
+
+    // Candidate components
+    const rows = arr(e.candidates);
+    if (rows.length) {
+      b.append(
+        el('h3', { style: 'margin:4px 0 6px;font-size:13px' }, 'Portfolio candidates (latest cycle): expected components over the horizon'),
+        earnCandidateTable(rows),
+        el(
+          'p',
+          { class: 'table-note' },
+          'Scored against the benchmark "hold the current tokens with SAUCE counted as HBAR, never staked": the engine is never rewarded for a price bet. Incentive rates at the decision time are assumed to hold over the horizon.',
+        ),
+      );
+    }
+  }
+
   // -------------------------------------------------------------------------------------------
   // Candidate table
   // -------------------------------------------------------------------------------------------
@@ -1643,6 +1844,7 @@
       safe(bodyOf('decision-card'), () => renderDecision(s));
       safe(bodyOf('guard-card'), () => renderGuard(s));
       safe(bodyOf('candidates'), () => renderCandidates(s));
+      safe(bodyOf('earning'), () => renderEarning(s));
       await Promise.all([
         loadLiveChart(s).catch((e) => bodyOf('live-chart').replaceChildren(errorBox(e))),
         loadTimeline(false).catch((e) => bodyOf('timeline').replaceChildren(errorBox(e))),

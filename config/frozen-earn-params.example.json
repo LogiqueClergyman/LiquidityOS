@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "label": "REPLAY",
+  "engineVersion": "earn-1.0.0",
+  "frozenAt": "2026-12-05T00:00:00.000Z",
+  "tuneRunId": "earn-tune-main-c00",
+  "note": "EXAMPLE ONLY (shape documentation): the real file is config/frozen-earn-params.json, written by the earning tune on the TUNE window. The live earning worker (src/worker.ts --earning / EARNING_MODE=1) refuses to start without it, except for a read-only `--dry-run --default-params` demo. Values below are the code defaults (DEFAULT_EARN_PARAMS, DEFAULT_EARN_COSTS, DEFAULT_MANDATE, DEFAULT_CALL_POLICY), not tuned values.",
+  "tuneWindow": {
+    "name": "TUNE",
+    "start": 1789171200,
+    "end": 1793750400,
+    "startIso": "2026-09-12T00:00:00Z",
+    "endIso": "2026-11-04T00:00:00Z",
+    "days": 53
+  },
+  "params": {
+    "base": {
+      "horizonSteps": 288,
+      "paths": 2000,
+      "blockLen": 12,
+      "widths": [0.02, 0.05, 0.1, 0.2],
+      "deployFractions": [0.5, 1],
+      "rangeOrderWidthPct": 0.05,
+      "lambda": 0.5,
+      "bufferUsdFloor": 0.5,
+      "bufferNoiseMult": 3,
+      "reserveFloorUsd": 0,
+      "ewmaHalfLifeSteps": 288
+    },
+    "p2Widths": [0.01, 0.02, 0.05],
+    "shDeployFractions": [0.25, 0.5],
+    "includeV156": true,
+    "incentiveHaircut": 0,
+    "stakeIdleHbar": true,
+    "mandate": { "usdTarget": 0.5, "usdBand": 0.1, "sauceCap": 0.25 }
+  },
+  "costs": {
+    "base": {
+      "hbar": { "v2Mint": 1.36, "v2MintFee": 1.07, "v2Exit": 1.74, "approve": 1.07, "v1Add": 0.46, "v1Remove": 4.29, "swap": 0.4 },
+      "swapFeeRate": 0.0015,
+      "impactBpsPer1kUsd": 2
+    },
+    "p2SwapFeeRate": 0.003,
+    "hbar": { "associate": 1.07, "farmDeposit": 0.5, "farmWithdraw": 0.5, "stakeSetup": 0.01 }
+  },
+  "mandate": { "usdTarget": 0.5, "usdBand": 0.1, "sauceCap": 0.25 },
+  "callPolicy": {
+    "onSwitch": true,
+    "onNearTie": true,
+    "onOutOfRange": true,
+    "onAnomaly": true,
+    "onMandateDrift": true,
+    "onEpochChange": true,
+    "heartbeatSec": 21600,
+    "heartbeatSlackSec": 60
+  },
+  "feeCalibration": 1,
+  "rail": { "stakeNodeId": 0, "sauceSwapVenue": "v2" },
+  "chosen": {
+    "index": 0,
+    "lambda": 0.5,
+    "bufferUsdFloor": 0.5,
+    "incentiveHaircut": 0,
+    "p2Widths": [0.01, 0.02, 0.05],
+    "shDeployFractions": [0.25, 0.5],
+    "objectiveUsdPerDay": null,
+    "objective": "set by the earning tune (TUNE window only)"
+  }
+}

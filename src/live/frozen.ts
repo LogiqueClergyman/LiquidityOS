@@ -10,7 +10,8 @@ import type { EngineParams } from '../engine/contract.ts';
 
 export const FROZEN_PARAMS_FILE = resolve(ROOT, 'config', 'frozen-params.json');
 
-const ParamsSchema = z.object({
+/** EngineParams schema (shared with the earning frozen file, src/live/frozen-earn.ts). */
+export const ParamsSchema = z.object({
   horizonSteps: z.number().int().positive(),
   paths: z.number().int().min(2),
   blockLen: z.number().int().positive(),

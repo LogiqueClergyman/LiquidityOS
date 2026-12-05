@@ -37,7 +37,12 @@ export interface TriggerConfig {
 
 export const DEFAULT_TRIGGERS: Readonly<TriggerConfig> = Object.freeze({ onSwitch: true, onOutOfRange: true, onAnomaly: true, heartbeatSec: 3600, heartbeatSlackSec: 60 });
 
-export type TriggerReason = 'SWITCH' | 'OUT_OF_RANGE' | 'ANOMALY' | 'HEARTBEAT';
+/**
+ * Why the decision step ran. The legacy `evaluateTriggers` produces SWITCH / OUT_OF_RANGE / ANOMALY / HEARTBEAT;
+ * the LLM call policy (src/agent/callpolicy.ts, earning runs and base runs with `callPolicy`) adds NEAR_TIE,
+ * MANDATE_DRIFT and EPOCH_CHANGE (TriggerReason ⊇ CallReason).
+ */
+export type TriggerReason = 'SWITCH' | 'OUT_OF_RANGE' | 'ANOMALY' | 'HEARTBEAT' | 'NEAR_TIE' | 'MANDATE_DRIFT' | 'EPOCH_CHANGE';
 
 export interface TriggerInput {
   t: number;
@@ -53,6 +58,8 @@ export interface TriggerInput {
 export interface TriggerResult {
   triggered: boolean;
   reasons: TriggerReason[];
+  /** Earning runs: the incentive (LARI) epoch at the cycle (null when unknown); the call policy's EPOCH_CHANGE reference. */
+  incentiveEpoch?: number | null;
 }
 
 /** Pre-decision gate flags that count as anomalies (data / oracle problems, not pause or cooldown). */

@@ -31,7 +31,7 @@
  * All I/O is behind `LiveIO` (network implementation in ./io.ts; fakes in tests).
  */
 import { randomUUID } from 'node:crypto';
-import type { ExecuteRequest, ExecuteResult, LoopHooks, PreDecisionArgs } from '../core/loop.ts';
+import type { EarnExecuteRequest, ExecuteRequest, ExecuteResult, LoopHooks, PreDecisionArgs } from '../core/loop.ts';
 import type { MirrorExecution, RailPlan, RailShape, RailSnapshot } from '../exec/mirror.ts';
 import { checkPlan, planMirror, shapeFromBook } from '../exec/mirror.ts';
 import type { DecisionGrade } from '../grading/grade.ts';
@@ -297,7 +297,7 @@ const errMsg = (e: unknown): string => (e instanceof Error ? e.message : String(
 const r2 = (x: number): string => (Number.isFinite(x) ? x.toFixed(2) : String(x));
 
 /** Insert the per-plan bookkeeping row (its params carry notionalUsd: turnoverToday sums it). */
-function insertPlanRow(db: DB, decisionId: string, params: Record<string, unknown>, nowMs: number): string {
+export function insertPlanRow(db: DB, decisionId: string, params: Record<string, unknown>, nowMs: number): string {
   const id = randomUUID();
   const now = Math.round(nowMs);
   db.prepare(`INSERT INTO actions (id, created_at, updated_at, decision_id, kind, venue, params_json, status) VALUES (?, ?, ?, ?, ?, 'rail', ?, 'proposed')`).run(
@@ -311,7 +311,7 @@ function insertPlanRow(db: DB, decisionId: string, params: Record<string, unknow
   return id;
 }
 
-function updatePlanRow(db: DB, id: string, status: string, result: unknown, error?: string): void {
+export function updatePlanRow(db: DB, id: string, status: string, result: unknown, error?: string): void {
   try {
     db.prepare('UPDATE actions SET status = ?, updated_at = ?, result_json = ?, error = ? WHERE id = ?').run(status, Date.now(), JSON.stringify(jsonSafe(result)), error ?? null, id);
   } catch {
@@ -321,7 +321,7 @@ function updatePlanRow(db: DB, id: string, status: string, result: unknown, erro
 
 export interface LiveHooks extends LoopHooks {
   preDecision(a: PreDecisionArgs): Promise<PreDecisionResult>;
-  execute(x: ExecuteRequest): Promise<ExecuteResult>;
+  execute(x: ExecuteRequest | EarnExecuteRequest): Promise<ExecuteResult>;
   publishReceipt(fields: ReceiptFields, cycleId: string): Promise<{ sequence?: number; txId?: string } | null>;
   publishGrade(grade: DecisionGrade, cycle: { id: string; seq: number; ts: number; receiptSeq?: number }): Promise<void>;
 }
@@ -379,7 +379,12 @@ export function createLiveHooks(cfg: LiveHookConfig, io: LiveIO): LiveHooks {
       return { ...pre, inputs, inputSources: { oracle: oracleSource, lastActionTs: { loop: loopTs, rail: railTs } } };
     },
 
-    async execute(x: ExecuteRequest): Promise<ExecuteResult> {
+    async execute(xIn: ExecuteRequest | EarnExecuteRequest): Promise<ExecuteResult> {
+      if ((xIn as { mode?: unknown }).mode === 'earning') {
+        // An earning decision needs the portfolio rail (createEarnLiveHooks); never shape a pot as a base book.
+        return { status: 'failed', txIds: [], reasons: ['EARNING_PAYLOAD: the base live hooks cannot execute an earning decision (use createEarnLiveHooks)'], rail: { mode: 'earning' } };
+      }
+      const x = xIn as ExecuteRequest;
       const decisionId = x.cycleId;
       const rail: Record<string, unknown> = { dryRun: cfg.dryRun, candidateId: x.chosen.candidateId };
       try {
