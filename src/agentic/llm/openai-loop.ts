@@ -1,0 +1,275 @@
+/**
+ * OpenAI-compatible Chat Completions tool-loop provider (plain fetch; OpenRouter, OpenAI, Groq, vLLM, …) for cheap
+ * development models (research/13 §7).
+ *
+ *   POST {baseURL}/chat/completions
+ *   { model, max_tokens | max_completion_tokens, tool_choice:'auto', parallel_tool_calls:false (when supported),
+ *     reasoning_effort? , ...extraBody (e.g. OpenRouter provider pinning), tools:[{type:'function', function:{name,
+ *     description, parameters, strict}}], messages:[system, …] }            (messages last → byte-prefix property)
+ *
+ * - Never `tool_choice:'required'` (one loop shape across models), no sampling parameters.
+ * - Tool calls: `function.arguments` is a STRING; it is passed on as `rawArguments` (input = parsed JSON or null). A JSON
+ *   failure is answered by the loop with ARGS_INVALID_JSON — no silent repair (verify must attribute every input).
+ * - finish_reason: tool_calls → tool_use; stop WITH tool_calls → tool_use; stop → end_turn; length → max_tokens;
+ *   content_filter (or a `refusal` message) → refusal; anything else → other.
+ * - Assistant turns are resent as {role, content, tool_calls} built deterministically from the raw message (reasoning
+ *   fields are recorded, never echoed). Tool results → one {role:'tool'} message per call, in order.
+ * - Usage: prompt_tokens − cached_tokens = uncached input; cached_tokens = cache reads; completion_tokens (incl.
+ *   reasoning_tokens) = output. Cost from our price table / the configured per-MTok prices, never the provider's.
+ * - Retries at most `maxRetries` (default 1) on 5xx / timeout / connection errors; never on 4xx (incl. 429).
+ */
+import { computeCost, worstCaseCostUsd, type PriceOverride } from '../../agent/llm/pricing.ts';
+import { LlmProviderError, type LlmUsage } from '../../agent/llm/types.ts';
+import { sha256Hex } from '../../lib/hash.ts';
+import type { LoopBlock, LoopMessage, LoopRequest, LoopResponse, LoopStopReason, ToolLoopProvider } from '../contract.ts';
+
+export type ReasoningEffort = 'none' | 'minimal' | 'low' | 'medium' | 'high';
+
+export interface OpenAiLoopOptions {
+  baseURL: string;
+  model: string;
+  apiKey?: string;
+  timeoutMs?: number;
+  maxRetries?: 0 | 1;
+  fetch?: typeof fetch;
+  /** Extra headers (e.g. OpenRouter HTTP-Referer / X-Title). Never secrets. */
+  headers?: Record<string, string>;
+  /** Send `parallel_tool_calls:false` (only where the server supports the parameter). Default true. */
+  parallelToolCallsParam?: boolean;
+  /** `reasoning_effort` (omitted when undefined). */
+  reasoningEffort?: ReasoningEffort;
+  tokenParam?: 'max_tokens' | 'max_completion_tokens';
+  strictTools?: boolean;
+  /** Per-MTok prices for models not in the table (env-provided, see parsePriceOverride). */
+  price?: PriceOverride;
+  /** Extra body fields fixed for the run (e.g. {provider:{order:[…], allow_fallbacks:false}}). */
+  extraBody?: Record<string, unknown>;
+}
+
+interface WireToolCall {
+  id?: string;
+  type?: string;
+  function?: { name?: string; arguments?: string };
+}
+
+interface WireMessage {
+  role?: string;
+  content?: string | null;
+  refusal?: string | null;
+  reasoning?: string | null;
+  reasoning_content?: string | null;
+  tool_calls?: WireToolCall[] | null;
+}
+
+interface WireResponse {
+  id?: string;
+  model?: string;
+  error?: { message?: string; code?: unknown };
+  choices?: Array<{ finish_reason?: string | null; message?: WireMessage }>;
+  usage?: {
+    prompt_tokens?: number;
+    completion_tokens?: number;
+    prompt_tokens_details?: { cached_tokens?: number } | null;
+    completion_tokens_details?: { reasoning_tokens?: number } | null;
+  };
+}
+
+function trimSlash(u: string): string {
+  return u.replace(/\/+$/, '');
+}
+
+/** Assistant message to resend: {role, content, tool_calls} from the raw message (or rebuilt from blocks). */
+function assistantWire(m: Extract<LoopMessage, { role: 'assistant' }>): Record<string, unknown> {
+  const raw = m.raw as WireMessage | null;
+  if (raw && typeof raw === 'object' && !Array.isArray(raw) && (raw.role === 'assistant' || 'tool_calls' in raw || 'content' in raw)) {
+    const out: Record<string, unknown> = { role: 'assistant', content: raw.content ?? null };
+    if (Array.isArray(raw.tool_calls) && raw.tool_calls.length > 0) {
+      out.tool_calls = raw.tool_calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.function?.name, arguments: c.function?.arguments ?? '' } }));
+    }
+    return out;
+  }
+  const text = m.content.filter((b): b is Extract<LoopBlock, { type: 'text' }> => b.type === 'text').map((b) => b.text).join('');
+  const calls = m.content.filter((b): b is Extract<LoopBlock, { type: 'tool_use' }> => b.type === 'tool_use');
+  const out: Record<string, unknown> = { role: 'assistant', content: text === '' ? null : text };
+  if (calls.length > 0) {
+    out.tool_calls = calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.name, arguments: c.rawArguments ?? JSON.stringify(c.input ?? {}) } }));
+  }
+  return out;
+}
+
+export function toOpenAiMessages(system: string, messages: readonly LoopMessage[]): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [{ role: 'system', content: system }];
+  for (const m of messages) {
+    if (m.role === 'assistant') {
+      out.push(assistantWire(m));
+      continue;
+    }
+    for (const p of m.content) {
+      if (p.type === 'tool_result') out.push({ role: 'tool', tool_call_id: p.toolUseId, content: p.content });
+      else out.push({ role: 'user', content: p.text });
+    }
+  }
+  return out;
+}
+
+export function mapOpenAiStop(finish: string | null | undefined, hasCalls: boolean, refusal: boolean): LoopStopReason {
+  if (refusal) return 'refusal';
+  if (hasCalls && (finish === 'tool_calls' || finish === 'stop' || finish === 'function_call')) return 'tool_use';
+  switch (finish) {
+    case 'tool_calls':
+      return 'tool_use'; // tool_calls without calls: treated as tool_use with nothing to run (loop: no-terminal path)
+    case 'stop':
+      return 'end_turn';
+    case 'length':
+      return 'max_tokens';
+    case 'content_filter':
+      return 'refusal';
+    default:
+      return 'other';
+  }
+}
+
+export function usageFromOpenAi(u: WireResponse['usage']): LlmUsage {
+  const prompt = u?.prompt_tokens ?? 0;
+  const cached = Math.min(prompt, u?.prompt_tokens_details?.cached_tokens ?? 0);
+  const usage: LlmUsage = { inputTokens: prompt - cached, outputTokens: u?.completion_tokens ?? 0, cacheReadTokens: cached, cacheWriteTokens: 0 };
+  const r = u?.completion_tokens_details?.reasoning_tokens;
+  if (typeof r === 'number') usage.thinkingTokens = r;
+  return usage;
+}
+
+export class OpenAiLoopProvider implements ToolLoopProvider {
+  readonly name = 'openai-compatible' as const;
+  readonly model: string;
+  private readonly url: string;
+  private readonly opts: OpenAiLoopOptions;
+  private readonly fetchFn: typeof fetch;
+  private last: { body: string; rawBody: string } | null = null;
+
+  constructor(opts: OpenAiLoopOptions) {
+    if (!opts.baseURL) throw new LlmProviderError('openai-compatible loop provider needs a base URL', { kind: 'config' });
+    if (!opts.model) throw new LlmProviderError('openai-compatible loop provider needs a model', { kind: 'config' });
+    this.model = opts.model;
+    this.url = `${trimSlash(opts.baseURL)}/chat/completions`;
+    this.opts = opts;
+    this.fetchFn = opts.fetch ?? globalThis.fetch;
+  }
+
+  settings(): Record<string, unknown> {
+    return {
+      tool_choice: 'auto',
+      parallel_tool_calls: this.opts.parallelToolCallsParam === false ? 'not sent' : false,
+      reasoning_effort: this.opts.reasoningEffort ?? 'not sent',
+      tokenParam: this.opts.tokenParam ?? 'max_tokens',
+      strict: this.opts.strictTools ?? true,
+      extraBody: this.opts.extraBody ?? null,
+      price: this.opts.price ?? null,
+    };
+  }
+
+  buildBody(req: LoopRequest): Record<string, unknown> {
+    const body: Record<string, unknown> = { model: this.model, [this.opts.tokenParam ?? 'max_tokens']: req.maxTokens, tool_choice: 'auto' };
+    if (this.opts.parallelToolCallsParam !== false) body.parallel_tool_calls = false;
+    if (this.opts.reasoningEffort !== undefined) body.reasoning_effort = this.opts.reasoningEffort;
+    for (const [k, v] of Object.entries(this.opts.extraBody ?? {})) body[k] = v;
+    body.tools = req.tools.map((t) => ({
+      type: 'function',
+      function: { name: t.name, description: t.description, parameters: t.inputSchema, strict: (this.opts.strictTools ?? true) && t.strict },
+    }));
+    body.messages = toOpenAiMessages(req.system, req.messages);
+    return body;
+  }
+
+  worstCaseUsd(req: LoopRequest): number {
+    return worstCaseCostUsd(this.model, Math.ceil(JSON.stringify(this.buildBody(req)).length / 3), req.maxTokens, this.opts.price);
+  }
+
+  private async post(bodyText: string, timeoutMs: number, attempts: number): Promise<{ status: number; text: string; requestId: string | null }> {
+    const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json', ...(this.opts.headers ?? {}) };
+    if (this.opts.apiKey) headers.authorization = `Bearer ${this.opts.apiKey}`;
+    let res: Response;
+    try {
+      res = await this.fetchFn(this.url, { method: 'POST', headers, body: bodyText, signal: AbortSignal.timeout(timeoutMs) });
+    } catch (e) {
+      const name = e instanceof Error ? e.name : '';
+      if (name === 'TimeoutError' || name === 'AbortError') {
+        throw new LlmProviderError('openai-compatible request timed out', { kind: 'timeout', retryable: true, mayHaveBilled: true, attempts, cause: e });
+      }
+      throw new LlmProviderError(`openai-compatible connection error: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`, {
+        kind: 'network',
+        retryable: true,
+        attempts,
+        cause: e,
+      });
+    }
+    const text = await res.text();
+    return { status: res.status, text, requestId: res.headers.get('x-request-id') };
+  }
+
+  async send(req: LoopRequest): Promise<LoopResponse> {
+    const body = this.buildBody(req);
+    const bodyText = JSON.stringify(body);
+    const timeout = req.timeoutMs ?? this.opts.timeoutMs ?? 60_000;
+    const maxRetries = this.opts.maxRetries ?? 1;
+    const started = Date.now();
+    let attempts = 0;
+    for (;;) {
+      attempts += 1;
+      try {
+        const r = await this.post(bodyText, timeout, attempts);
+        if (r.status < 200 || r.status >= 300) {
+          throw new LlmProviderError(`openai-compatible HTTP ${r.status}: ${r.text.slice(0, 300)}`, { kind: 'http', status: r.status, retryable: r.status >= 500, attempts });
+        }
+        let parsed: WireResponse;
+        try {
+          parsed = JSON.parse(r.text) as WireResponse;
+        } catch (e) {
+          throw new LlmProviderError('openai-compatible response is not JSON', { kind: 'bad_response', attempts, cause: e });
+        }
+        if (parsed.error) throw new LlmProviderError(`openai-compatible error: ${String(parsed.error.message ?? '').slice(0, 300)}`, { kind: 'bad_response', attempts });
+        const choice = parsed.choices?.[0];
+        const msg = choice?.message;
+        if (!choice || !msg) throw new LlmProviderError('openai-compatible response has no choices[0].message', { kind: 'bad_response', attempts });
+        const content: LoopBlock[] = [];
+        const reasoning = msg.reasoning_content ?? msg.reasoning;
+        if (typeof reasoning === 'string' && reasoning !== '') content.push({ type: 'thinking', raw: { type: 'reasoning', text: reasoning } });
+        if (typeof msg.content === 'string' && msg.content !== '') content.push({ type: 'text', text: msg.content });
+        const calls = Array.isArray(msg.tool_calls) ? msg.tool_calls : [];
+        calls.forEach((c, i) => {
+          const rawArguments = c.function?.arguments ?? '';
+          let input: unknown = null;
+          try {
+            input = JSON.parse(rawArguments) as unknown;
+          } catch {
+            input = null;
+          }
+          content.push({ type: 'tool_use', id: c.id ?? `${parsed.id ?? 'call'}_${i}`, name: c.function?.name ?? '', input, rawArguments });
+        });
+        const refusal = typeof msg.refusal === 'string' && msg.refusal !== '';
+        const usage = usageFromOpenAi(parsed.usage);
+        const out: LoopResponse = {
+          content,
+          raw: msg,
+          stopReason: mapOpenAiStop(choice.finish_reason, calls.length > 0, refusal),
+          usage,
+          costUsd: computeCost(this.model, usage, this.opts.price).usd,
+          latencyMs: Date.now() - started,
+          requestBodyHash: sha256Hex(bodyText),
+          rawHash: sha256Hex(r.text),
+        };
+        const rid = parsed.id ?? r.requestId;
+        if (rid) out.requestId = rid;
+        this.last = { body: bodyText, rawBody: r.text };
+        return out;
+      } catch (e) {
+        const err = e instanceof LlmProviderError ? e : new LlmProviderError(e instanceof Error ? e.message : String(e), { kind: 'bad_response', attempts, cause: e });
+        if (err.retryable && attempts <= maxRetries) continue;
+        throw err;
+      }
+    }
+  }
+
+  lastExchange(): { body: string; rawBody: string } | null {
+    return this.last;
+  }
+}
