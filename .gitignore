@@ -17,7 +17,7 @@ data/logs/
 # Private planning docs (kept local, not published)
 LiquidityOS_PRD.md
 LiquidityOS_PRD_v2.md
-research/
+/research/
 
 # OS / editor
 .DS_Store
