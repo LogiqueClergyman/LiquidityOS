@@ -12,8 +12,9 @@ import { mirrorFor, readChainlinkHbarUsd } from '../data/readers.ts';
 import { AgentKitRoute } from '../adapters/agentkit/route.ts';
 import { executeMirror, railSnapshot } from '../exec/mirror.ts';
 import { executePortfolioMirror, portfolioRailSnapshot } from '../exec/mirror-portfolio.ts';
-import { buildReceiptSubmitTx, publishReceipt } from '../ledger/receipts.ts';
-import { sha256Hex } from '../lib/hash.ts';
+import { buildReceiptSubmitTx, publishReceipt, RECEIPT_MAX_BYTES } from '../ledger/receipts.ts';
+import { ReceiptV2Schema, verifyReceiptV2Hash } from '../ledger/receipts-v2.ts';
+import { canonicalJson, sha256Hex } from '../lib/hash.ts';
 import type { MirrorClient } from '../lib/mirror.ts';
 import { DEFAULT_POLICY, type PolicyConfig } from '../policy/config.ts';
 import { getState, type DB } from '../store/db.ts';
@@ -22,6 +23,7 @@ import type { PortfolioRail } from '../venues/portfolio-rail.ts';
 import type { SaucerSwapRail } from '../venues/saucerswap.ts';
 import type { ExecuteVia, LiveIO, PublishOutcome } from './hooks.ts';
 import type { EarnLiveIO } from './hooks-earn.ts';
+import type { AgentLiveIO } from './hooks-agent.ts';
 import { GRADE_MAX_BYTES } from './hooks.ts';
 import { lookupTx } from './reconcile.ts';
 
@@ -243,6 +245,95 @@ export async function publishGradeMessage(
     }
   }
   return out;
+}
+
+/**
+ * Submit a v2 (agent-mode) receipt to the receipts topic (single chunk) and persist it in `receipts` (decision_id =
+ * the cycle id, decision_hash = receipt.decisionHash), row written BEFORE submission. Validates before submission
+ * (strict v2 schema, decisionHash, canonical JSON, ≤ 1,000 bytes; may throw); never throws after it.
+ */
+export async function publishReceiptV2Message(
+  client: Client,
+  topicId: string,
+  json: string,
+  opts: { db?: DB; decisionId: string; mirror?: Pick<MirrorClient, 'get'>; waitMs?: number },
+): Promise<PublishOutcome> {
+  const bytes = Buffer.byteLength(json, 'utf8');
+  if (bytes > RECEIPT_MAX_BYTES) throw new Error(`receipt v2 is ${bytes} bytes (> ${RECEIPT_MAX_BYTES})`);
+  const parsed = ReceiptV2Schema.safeParse(JSON.parse(json));
+  if (!parsed.success) throw new Error(`refusing to publish: not a valid v2 receipt (${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ').slice(0, 200)})`);
+  if (!verifyReceiptV2Hash(parsed.data)) throw new Error('refusing to publish: v2 decisionHash does not match the receipt');
+  if (canonicalJson(parsed.data) !== json) throw new Error('refusing to publish: v2 receipt JSON is not canonical');
+  const operator = client.operatorAccountId;
+  if (!operator) throw new Error('publishReceiptV2Message: client has no operator');
+  const txIdObj = TransactionId.generate(operator);
+  const txId = txIdObj.toString();
+  const tx = buildReceiptSubmitTx(topicId, json, txIdObj);
+  tx.freezeWith(client);
+  const id = randomUUID();
+  if (opts.db) {
+    opts.db
+      .prepare(`INSERT INTO receipts (id, created_at, cycle, decision_id, topic_id, sequence, tx_id, json, decision_hash, status) VALUES (?, ?, ?, ?, ?, NULL, ?, ?, ?, 'submitting')`)
+      .run(id, Date.now(), parsed.data.cycle, opts.decisionId, topicId, txId, json, parsed.data.decisionHash);
+  }
+  const out: PublishOutcome = { status: 'unknown', txId };
+  try {
+    const rc = await (await tx.execute(client)).getReceipt(client);
+    out.status = 'published';
+    if (rc.topicSequenceNumber != null) out.sequence = Number(rc.topicSequenceNumber.toString());
+  } catch (err) {
+    const e = err as { status?: { toString(): string }; message?: string };
+    if (e?.status) {
+      out.status = 'failed';
+      out.error = e.status.toString();
+    } else out.error = (e?.message ?? String(err)).slice(0, 300);
+  }
+  if (out.status === 'unknown' && opts.mirror) {
+    const deadline = Date.now() + (opts.waitMs ?? 10_000);
+    try {
+      for (;;) {
+        const t = await lookupTx(opts.mirror, txId);
+        if (t) {
+          if (t.result !== 'SUCCESS') {
+            out.status = 'failed';
+            out.error = t.result;
+          } else {
+            out.status = 'published';
+            const m = await opts.mirror.get<{ messages: MirrorTopicMessage[] }>(`/topics/${topicId}/messages?timestamp=${t.consensus_timestamp}`);
+            const msg = m.messages?.[0];
+            if (msg) out.sequence = msg.sequence_number;
+          }
+          break;
+        }
+        if (Date.now() >= deadline) break;
+        await sleep(1500);
+      }
+    } catch (e) {
+      out.error = out.error ?? `mirror: ${e instanceof Error ? e.message.slice(0, 200) : String(e)}`;
+    }
+  }
+  if (opts.db) {
+    try {
+      opts.db.prepare('UPDATE receipts SET status = ?, sequence = ? WHERE id = ?').run(out.status, out.sequence ?? null, id);
+    } catch {
+      /* the row holds the tx id */
+    }
+  }
+  return out;
+}
+
+/** `EarnLiveIO` + v2 receipts (agent mode). Dry-run: the v2 publish throws before building anything. */
+export function networkAgentLiveIO(o: NetworkEarnIOOptions): AgentLiveIO {
+  const earn = networkEarnLiveIO(o);
+  const testnetMirror: MirrorClient = mirrorFor('testnet');
+  return {
+    ...earn,
+    async publishReceiptV2(json, decisionId) {
+      if (o.dryRun) throw new Error('DRY_RUN: refusing to publish an HCS receipt');
+      if (!o.topicId) throw new Error('HCS_TOPIC_ID is not set: cannot publish receipts');
+      return publishReceiptV2Message(o.client, o.topicId, json, { db: o.db, decisionId, mirror: testnetMirror, waitMs: o.hcsWaitMs ?? 10_000 });
+    },
+  };
 }
 
 export const HASHSCAN_TOPIC = (topicId: string): string => `${TESTNET.hashscan}/topic/${topicId}`;

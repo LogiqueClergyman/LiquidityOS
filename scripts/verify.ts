@@ -14,6 +14,12 @@
  * (full, or a compact replay reference rebuilt with HistoricalPortfolioSource), earnSeed, the earning engine re-run,
  * the adjustments re-derived from the stored raw model output and the ADJUSTED evaluation re-run, and the vetted
  * choice against the evaluation the decision was validated on.
+ * AGENT MODE receipts (v2, engineVersion earn-1.1.0; agent sessions, engine-decided sessions, rule fires, hourly cycles)
+ * dispatch to src/verify/verify-agent.ts: receipt v2 hash ↔ row, memory chain, snapshot hash (full live snapshot or a
+ * compact replay reference rebuilt on the run's data floor), the engine policy re-run, the session loop REPLAYED with a
+ * scripted provider over the recorded responses (request bytes, every tool output byte for byte, every validation,
+ * transcript hash chain, toolRoot, prompt version, digest, memory write), rule fires re-derived (ruleStep, buildTarget),
+ * policy and transactions. It does NOT re-run the LLM.
  *
  * Needs no secrets: the topic and hot account come from --topic / .env / config/testnet.accounts.json.
  */

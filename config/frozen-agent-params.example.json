@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "label": "REPLAY",
+  "engineVersion": "earn-1.1.0",
+  "frozenAt": "2026-12-06T00:00:00.000Z",
+  "tuneRunId": "agent-dev-validate-main",
+  "note": "EXAMPLE ONLY (shape documentation): the real file is config/frozen-agent-params.json, frozen from the DEV replay results (research/17 §7). The live agent-mode worker (src/worker.ts --agent / --decider engine|agent) refuses to start without it, except for a read-only `--dry-run --default-params` demo. The LLM provider and its key come from the environment (LLM_PROVIDER, ANTHROPIC_API_KEY / OPENAI_COMPAT_*); `provider` holds only per-run model settings. Values below are the code defaults (DEFAULT_EARN_PARAMS, DEFAULT_EARN_COSTS, DEFAULT_MANDATE, DEFAULT_AGENT_TRIGGERS, DEFAULT_SESSION_LIMITS), not tuned values. Optional sections may be omitted: appetite → balanced, triggers → DEFAULT_AGENT_TRIGGERS, session → the loop defaults (24 sessions/day, memory 'full', autonomy cap = policy.perActionMaxUsd, cache TTL 5m live, tools through the Agent Kit plugin).",
+  "appetite": "balanced",
+  "params": {
+    "base": {
+      "horizonSteps": 288,
+      "paths": 2000,
+      "blockLen": 12,
+      "widths": [0.02, 0.05, 0.1, 0.2],
+      "deployFractions": [0.5, 1],
+      "rangeOrderWidthPct": 0.05,
+      "lambda": 0.5,
+      "bufferUsdFloor": 0.5,
+      "bufferNoiseMult": 3,
+      "reserveFloorUsd": 0,
+      "ewmaHalfLifeSteps": 288
+    },
+    "p2Widths": [0.01, 0.02, 0.05],
+    "shDeployFractions": [0.25, 0.5],
+    "includeV156": true,
+    "incentiveHaircut": 0,
+    "stakeIdleHbar": true,
+    "mandate": { "usdTarget": 0.5, "usdBand": 0.1, "sauceCap": 0.25 }
+  },
+  "costs": {
+    "base": {
+      "hbar": { "v2Mint": 1.36, "v2MintFee": 1.07, "v2Exit": 1.74, "approve": 1.07, "v1Add": 0.46, "v1Remove": 4.29, "swap": 0.4 },
+      "swapFeeRate": 0.0015,
+      "impactBpsPer1kUsd": 2
+    },
+    "p2SwapFeeRate": 0.003,
+    "hbar": { "associate": 1.07, "farmDeposit": 0.5, "farmWithdraw": 0.5, "stakeSetup": 0.01 }
+  },
+  "mandate": { "usdTarget": 0.5, "usdBand": 0.1, "sauceCap": 0.25 },
+  "feeCalibration": 1,
+  "triggers": {
+    "heartbeatSec": 21600,
+    "heartbeatSlackSec": 60,
+    "largeMovePct": 3,
+    "ruleExpiringSec": 21600,
+    "nearTieUsd": 0.5,
+    "driftTolerance": 0.05,
+    "onSwitch": true,
+    "onNearTie": true,
+    "onOutOfRange": true,
+    "onLargeMove": true,
+    "onMandateDrift": true,
+    "onEpochChange": true,
+    "onRuleEvents": true,
+    "onAnomaly": true
+  },
+  "session": {
+    "maxSessionsPerDay": 24,
+    "limits": { "maxInvestigationCalls": 8, "maxRequests": 12, "maxTokensPerRequest": 4096, "maxOutputTokensPerSession": 10000, "maxInputTokensPerRequest": 60000 },
+    "maxMemoryCalls": 3,
+    "memoryMode": "full",
+    "autonomyCapUsd": 600,
+    "staticCacheTtl": "5m",
+    "invoker": "agent-kit"
+  },
+  "provider": {
+    "model": "claude-haiku-5-5",
+    "thinking": "disabled",
+    "timeoutMs": 60000
+  },
+  "rail": { "stakeNodeId": 0, "sauceSwapVenue": "v2" },
+  "tuneWindow": {
+    "name": "DEV",
+    "start": 1789171200,
+    "end": 1796418000,
+    "startIso": "2026-09-12T00:00:00Z",
+    "endIso": "2026-12-04T21:00:00Z"
+  },
+  "chosen": {
+    "objective": "set when the configuration is frozen (DEV windows only; HOLDOUT-2 is run once per frozen configuration)"
+  }
+}

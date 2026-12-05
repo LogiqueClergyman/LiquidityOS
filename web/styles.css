@@ -109,6 +109,11 @@ main { padding: 18px 24px 8px; max-width: 1480px; margin: 0 auto; display: flex;
 .c-earning { color: #2dd4bf; border-color: rgba(45, 212, 191, 0.4); }
 .earn-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 14px; }
 @media (max-width: 1150px) { .earn-grid { grid-template-columns: 1fr; } }
+.c-agent { color: #a78bfa; border-color: rgba(167, 139, 250, 0.45); }
+.agent-calls { margin: 0; padding-left: 18px; }
+.agent-calls li { margin: 0 0 6px; }
+.agent-calls .out { display: block; color: var(--muted); font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 4.8em; overflow: hidden; }
+.agent-just { margin: 6px 0; padding: 8px 10px; border-left: 3px solid rgba(167, 139, 250, 0.6); background: rgba(167, 139, 250, 0.06); }
 .earn-grid h3 { margin: 0 0 6px; font-size: 13px; color: var(--muted); font-weight: 600; letter-spacing: 0.02em; }
 .meter { position: relative; height: 8px; border-radius: 4px; background: var(--panel-2); margin: 4px 0 2px; }
 .meter .band { position: absolute; top: 0; bottom: 0; background: rgba(45, 212, 191, 0.22); border-radius: 4px; }

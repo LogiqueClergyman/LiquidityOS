@@ -2,6 +2,7 @@
  * Shared pieces of `verify` (base: ./verify.ts, earning: ./verify-earn.ts): check list, deps, stored row shapes and
  * small helpers. No I/O.
  */
+import type { EarnPolicyEngine } from '../earn/policy/index.ts';
 import type { HistoricalPortfolioOptions } from '../earn/source.ts';
 import type { Receipt } from '../ledger/receipts.ts';
 import type { MirrorGet } from '../live/reconcile.ts';
@@ -31,6 +32,11 @@ export interface VerifyDeps {
    * stored summary's feeCalibration is always applied.
    */
   earnSourceOptions?: HistoricalPortfolioOptions;
+  /**
+   * Agent-mode cycles (earn-1.1.0): the policy engine of the run (default createEarnPolicyEngine(); tests and research
+   * runs that used another simulator pass the same one so the engine policy and the tool outputs recompute exactly).
+   */
+  agentEngine?: EarnPolicyEngine;
 }
 
 export interface CycleRow {

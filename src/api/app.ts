@@ -16,6 +16,12 @@
  * limits, incentive epoch, last adjustments, candidate components), /api/marks adds R / incentives / staking /
  * mandate shares per point, /api/cycles/:id an `earning` drill-down. Read-only: no force-trade endpoint.
  *
+ * Agent mode (research/17; params_json.earning.decider): /api/state and /api/runs expose `decider` ('engine' | 'agent')
+ * and `appetite`; /api/state adds an `agent` block (latest session with its tool calls, decision, validation,
+ * justification + citations, cost; standing rules; memory digest; deviations from the engine choice and their realized
+ * value; weekly risk budget used vs limit); /api/sessions?run= lists sessions, /api/sessions/:id serves one session's
+ * PUBLIC transcript records (thinking only as hashes). See ./agent-view.ts.
+ *
  * Units: cycles.ts / book_marks.ts are unix seconds and are returned as-is (`ts`). Columns stored
  * in milliseconds (receipts, actions, schedules, llm_calls) are returned as `*Ms`; runs and
  * grades timestamps are normalized to ms with a seconds/milliseconds heuristic.
@@ -32,6 +38,7 @@ import { env, ROOT, type Env } from '../config/env.ts';
 import { DEFAULT_POLICY, policyLimits } from '../policy/config.ts';
 import { getState, setState, type DB } from '../store/db.ts';
 import { agentModeOf, EARN_LABEL, earnCycleView, earnStateView, paramsEarning } from './earn-view.ts';
+import { AGENT_LABEL, agentParamsOf, agentStateView, sessionDetail, sessionList, sessionView } from './agent-view.ts';
 
 // ---------------------------------------------------------------------------------------------
 // Options, labels
@@ -747,6 +754,8 @@ const RUN_SELECT = `
 SELECT r.id, r.mode, r.label, r.created_at, r.window_start, r.window_end, r.status,
   (r.report_json IS NOT NULL AND r.report_json <> '') AS has_report,
   CASE WHEN json_valid(r.params_json) THEN json_extract(r.params_json, '$.earning.enabled') END AS earning_enabled,
+  CASE WHEN json_valid(r.params_json) THEN json_extract(r.params_json, '$.earning.decider') END AS decider,
+  CASE WHEN json_valid(r.params_json) THEN json_extract(r.params_json, '$.agent.risk.appetite') END AS appetite,
   (SELECT COUNT(*) FROM cycles c WHERE c.run_id = r.id) AS n_cycles,
   (SELECT COUNT(*) FROM cycles c WHERE c.run_id = r.id AND c.action = 'EXECUTE') AS n_executed,
   (SELECT COUNT(*) FROM grades g WHERE g.run_id = r.id) AS n_graded,
@@ -761,11 +770,12 @@ SELECT r.id, r.mode, r.label, r.created_at, r.window_start, r.window_end, r.stat
            (SELECT unmanaged_nav_usd FROM cycles c WHERE c.run_id = r.id ORDER BY seq DESC LIMIT 1)) AS last_unmanaged
 FROM runs r`;
 
-function modeLabels(mode: string | null, earning = false): string[] {
+function modeLabels(mode: string | null, earning = false, decider: string | null = null): string[] {
   const out: string[] = [];
   if (mode === 'live') out.push(LABELS.shadow, LABELS.live);
   else if (mode && mode.startsWith('replay')) out.push(LABELS.replay);
   if (earning) out.push(EARN_LABEL);
+  if (decider === 'engine' || decider === 'agent') out.push(`${AGENT_LABEL} (${decider === 'agent' ? 'LLM agent' : 'engine policy'})`);
   return out;
 }
 
@@ -775,12 +785,16 @@ function runSummary(r: Row) {
   const unmanaged = num(r.last_unmanaged);
   const mode = str(r.mode);
   const earning = num(r.earning_enabled) === 1 || r.earning_enabled === true;
+  const decider = str(r.decider) === 'engine' || str(r.decider) === 'agent' ? (str(r.decider) as 'engine' | 'agent') : null;
   return {
     id: str(r.id),
     mode,
     agentMode: earning ? ('earning' as const) : ('base' as const),
     earning,
-    labels: modeLabels(mode, earning),
+    /** Agent-mode runs (earn-1.1.0): 'engine' | 'agent'; null otherwise. */
+    decider,
+    appetite: decider ? str(r.appetite) : null,
+    labels: modeLabels(mode, earning, decider),
     label: str(r.label),
     status: str(r.status),
     createdAtMs: toMs(r.created_at),
@@ -961,7 +975,8 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
   // ---- queries ----
   const runById = (id: string): Row | undefined => db.prepare('SELECT * FROM runs WHERE id = ?').get(id) as Row | undefined;
   const latestLiveRun = (): Row | undefined =>
-    db.prepare(`SELECT * FROM runs WHERE mode = 'live' ORDER BY CASE WHEN status = 'running' THEN 0 ELSE 1 END, created_at DESC LIMIT 1`).get() as Row | undefined;
+    // a dry-run row (killed before its cleanup) never outranks a real live run
+    db.prepare(`SELECT * FROM runs WHERE mode = 'live' ORDER BY CASE WHEN id LIKE 'dryrun-%' THEN 1 ELSE 0 END, CASE WHEN status = 'running' THEN 0 ELSE 1 END, created_at DESC LIMIT 1`).get() as Row | undefined;
   /** `run` query param: an id, 'live' / absent = latest live run, 'all' = no filter. */
   const resolveRun = (param: string | undefined): { all: true } | { all: false; run: Row | undefined; requested: string | null } => {
     if (param === 'all') return { all: true };
@@ -1034,6 +1049,8 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
     const S = num(navSrc?.s) ?? num(latest?.s);
     const agentMode = agentModeOf(params);
     const earning = runId && agentMode === 'earning' ? earnStateView(db, runId, params, nowMs) : null;
+    const agentP = agentParamsOf(params);
+    const agent = runId && agentP ? agentStateView(db, runId, params) : null;
     // (an earning mark state is a PortfolioLedgerState, not a BookState: never read it as a base book)
     const position = !earning
       ? (positionView(markState, S, mark?.in_range) ?? positionView(parseJson(latest?.snapshot_json), num(latest?.s), null))
@@ -1083,6 +1100,8 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
       labels: LABELS,
       nowMs,
       mode: agentMode,
+      decider: agentP?.decider ?? null,
+      appetite: agentP?.appetite ?? null,
       paused: getState(db, 'paused') === '1',
       accounts: accounts(),
       run: run
@@ -1097,6 +1116,9 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
             model: str(params.model) ?? str(obj(params.llm).model),
             provider: str(params.provider) ?? str(obj(params.llm).provider),
             engineVersion: str(params.engineVersion) ?? str(obj(params.engine).version),
+            decider: agentP?.decider ?? null,
+            appetite: agentP?.appetite ?? null,
+            labels: modeLabels(str(run.mode), agentMode === 'earning', agentP?.decider ?? null),
           }
         : null,
       stats: agg
@@ -1124,6 +1146,7 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
       policyLimits: limitsFor(params),
       rail: railView(parseJson(latest?.rail_json)),
       ...(earning ? { earning } : {}),
+      ...(agent ? { agent } : {}),
       pendingSchedules: pending,
       llm: {
         day,
@@ -1267,7 +1290,16 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
 
     return c.json({
       cycle: cycleSummary(summary),
-      run: run ? { id: str(run.id), mode: str(run.mode), agentMode: agentModeOf(parseJson(run.params_json)), label: str(run.label), labels: modeLabels(str(run.mode), paramsEarning(parseJson(run.params_json))) } : null,
+      run: run
+        ? {
+            id: str(run.id),
+            mode: str(run.mode),
+            agentMode: agentModeOf(parseJson(run.params_json)),
+            decider: agentParamsOf(parseJson(run.params_json))?.decider ?? null,
+            label: str(run.label),
+            labels: modeLabels(str(run.mode), paramsEarning(parseJson(run.params_json)), agentParamsOf(parseJson(run.params_json))?.decider ?? null),
+          }
+        : null,
       snapshot: parseJson(r.snapshot_json),
       engine: meta,
       candidates: rows,
@@ -1280,10 +1312,29 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
       receipts,
       actions,
       ...(str(evaluation.engineVersion) === 'earn-1.0.0' ? { earning: earnCycleView(evaluation, parseJson(r.decision_json), chosen) } : {}),
+      ...(obj(parseJson(r.decision_json)).mode === 'agent' && obj(parseJson(r.decision_json)).kind === 'session' ? { agentSession: sessionView(db, r) } : {}),
     });
   };
   app.get('/api/cycles/:id', cycleDetail);
   app.get('/api/decisions/:id', cycleDetail);
+
+  // ---- agent sessions (agent-mode runs) ----
+  app.get('/api/sessions', (c) => {
+    const sel = resolveRun(c.req.query('run'));
+    if (sel.all) return c.json({ error: 'sessions need a single run' }, 400);
+    if (!sel.run) return c.json({ runId: sel.requested, decider: null, items: [] });
+    const runId = str(sel.run.id) ?? '';
+    const ap = agentParamsOf(parseJson(sel.run.params_json));
+    const limit = intParam(c.req.query('limit'), 50, 1, 500);
+    return c.json({ runId, decider: ap?.decider ?? null, appetite: ap?.appetite ?? null, items: ap ? sessionList(db, runId, limit) : [] });
+  });
+
+  app.get('/api/sessions/:id', (c) => {
+    const id = c.req.param('id');
+    const s = sessionDetail(db, id);
+    if (!s) return c.json({ error: 'session not found', id }, 404);
+    return c.json({ session: s });
+  });
 
   app.get('/api/decisions/:id/snapshot', (c) => {
     const id = c.req.param('id');

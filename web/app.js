@@ -1132,6 +1132,173 @@
   }
 
   // -------------------------------------------------------------------------------------------
+  // Agent mode (research/17): shown only when the run has a decider ('engine' | 'agent'). Read-only: the
+  // dashboard never triggers a trade or a session.
+  // -------------------------------------------------------------------------------------------
+
+  function legsText(target) {
+    const legs = arr(objOr(target).legs);
+    if (!target) return '—';
+    if (!legs.length) return 'all idle (RESERVE)';
+    return legs.map((l) => `${strOr(l.pool)} ${l.widthPct === null || l.widthPct === undefined ? 'full range' : `±${l.widthPct}%`} · ${fmtPct(l.fracNav, 0)} of NAV`).join(' + ');
+  }
+
+  function ruleText(rule) {
+    const r = objOr(rule);
+    if (!rule) return '';
+    return ` + standing rule: ${strOr(r.kind)} ${strOr(r.pool)} ±${r.widthPct}% (every ${isNum(r.checkSec) ? fmtDuration(r.checkSec) : '?'}, ≤ ${r.maxFiresPer24h ?? '?'} fires/24 h, expires in ${r.expiresInH ?? '?'} h)`;
+  }
+
+  function renderAgent(s) {
+    const sec = $('#agent');
+    const nav = $('#agent-nav');
+    const on = s && (s.decider === 'engine' || s.decider === 'agent') && s.agent;
+    if (nav) nav.hidden = !on;
+    if (!sec) return;
+    sec.hidden = !on;
+    if (!on) return;
+    const a = s.agent;
+    const chip = $('#agent-decider');
+    if (chip) chip.textContent = `DECIDER: ${a.decider === 'agent' ? 'LLM AGENT' : 'ENGINE POLICY'} · APPETITE: ${strOr(a.appetite, 'balanced').toUpperCase()}`;
+    const sub = $('#agent-subtitle');
+    if (sub) sub.textContent = `(${strOr(a.engineVersion, 'earn-1.1.0')}${a.provider && a.provider.model ? ` · ${a.provider.model}` : ''}; decisions validated by the engine, executed only through the policy gate)`;
+    const b = bodyOf('agent');
+    b.replaceChildren();
+    b.append(
+      el(
+        'p',
+        { class: 'table-note', style: 'margin:0 0 10px' },
+        'MAINNET SHADOW (PAPER): every decision below was taken on the paper pot; figures are paper results, not profit. The decider and the risk appetite are run parameters; there is no trade button on this page. ',
+        a.decider === 'agent' ? 'Sessions are anonymized (POOL_n / TOKEN_x) and validated by the earn-1.1.0 engine before anything executes.' : 'The earn-1.1.0 engine policy decides (no LLM).',
+      ),
+    );
+
+    // Latest session
+    const ls = a.latestSession;
+    if (!ls) b.append(empty('No session yet', 'Sessions start on triggers (engine wants a switch, near tie, out of range, large move, rule events, heartbeat).'));
+    else {
+      const d = objOr(ls.decision);
+      const v = ls.validation;
+      const ex = objOr(ls.execution);
+      const cost = objOr(ls.cost);
+      const brief = objOr(ls.briefing);
+      const calls = arr(ls.toolCalls);
+      const head = el(
+        'div',
+        { class: 'earn-grid' },
+        el(
+          'div',
+          {},
+          el('h3', {}, `Latest session ${strOr(ls.sessionId, '')}`),
+          dl([
+            ['When', isNum(ls.ts) ? `${fmtAgo(ls.ts)} (cycle ${ls.seq ?? '?'})` : '—'],
+            ['Trigger', arr(ls.trigger).join(' + ') || '—'],
+            ['Engine choice', `${strOr(brief.engineChoice)}${isNum(brief.engineMeanPctNav) ? ` (7-day mean ${fmtNum(brief.engineMeanPctNav, 3)}% NAV)` : ''}`],
+            ['Model', `${strOr(ls.provider, '')} ${strOr(ls.model)}`],
+            ['End', strOr(ls.end)],
+            ['Cost', `${fmtUsd(cost.usd, 4)} · ${cost.requests ?? 0} request(s) · in ${cost.inputTokens ?? 0} / out ${cost.outputTokens ?? 0} tokens${cost.cacheReadTokens ? ` · cache read ${cost.cacheReadTokens}` : ''}`],
+          ]),
+        ),
+        el(
+          'div',
+          {},
+          el('h3', {}, 'Decision'),
+          el('div', {}, d.decision === 'PROPOSE' ? pill('PROPOSE', 'p-exec') : pill(strOr(d.decision, 'HOLD'), 'p-hold'), ' ', el('span', { class: 'small' }, `${legsText(d.target)}${ruleText(d.rule)}`)),
+          el('div', { class: 'agent-just' }, strOr(d.justification, '(no justification)')),
+          el('div', { class: 'small muted' }, `Confidence ${strOr(d.confidence)} · cites: ${arr(d.citations).map((c) => `${c.id} → ${c.source}`).join(', ') || 'none'}`),
+        ),
+        el(
+          'div',
+          {},
+          el('h3', {}, 'Validation & execution'),
+          dl([
+            ['Validation', v ? (v.accepted ? pill('ACCEPTED', 'p-in') : el('span', {}, pill('REJECTED', 'p-out'), ' ', arr(v.codes).join(', '))) : 'not validated (HOLD)'],
+            ['Risk (worst week)', v && v.risk ? `${fmtNum(objOr(v.risk).worstWeekPctNav, 2)}% of NAV (limit ${fmtNum(objOr(v.risk).limitWorstWeek, 1)}%)` : '—'],
+            ['Owner co-sign', ex.requiresCosign ? pill('REQUIRED', 'p-out') : 'not required'],
+            ['Executed', ex.executed ? pill('EXECUTED', 'p-exec') : `no${ex.blockedBy ? ` (${ex.blockedBy})` : ''}`],
+            ['Notional', fmtUsd(ex.notionalUsd)],
+            ['Policy', strOr(ls.policy)],
+          ]),
+        ),
+      );
+      b.append(head);
+      if (calls.length) {
+        b.append(
+          el('h3', { style: 'margin:4px 0 6px;font-size:13px' }, `Tool calls in order (${calls.length})`),
+          el(
+            'ol',
+            { class: 'agent-calls' },
+            ...calls.map((c) =>
+              el(
+                'li',
+                {},
+                el('span', { class: 'mono' }, `${strOr(c.id, '')} ${strOr(c.name)}`),
+                c.isError ? el('span', {}, ' ', pill('ERROR', 'p-out')) : '',
+                el('span', { class: 'out' }, strOr(c.output, '')),
+              ),
+            ),
+          ),
+        );
+      }
+      if (brief.excerpt) b.append(el('details', { style: 'margin:6px 0 12px' }, el('summary', { class: 'small' }, `Briefing (anonymized, ${brief.chars ?? '?'} chars)`), el('pre', { class: 'small', style: 'white-space:pre-wrap' }, brief.excerpt)));
+    }
+
+    // Rules, memory, deviation + risk budget
+    const rules = objOr(a.rules);
+    const mem = objOr(a.memory);
+    const dg = objOr(mem.digest);
+    const dev = objOr(a.deviation);
+    const rb = objOr(a.riskBudget);
+    const ct = objOr(a.counters);
+    const ruleRows = arr(rules.active).map((r) =>
+      el('tr', {}, td(el('span', { class: 'mono' }, `${r.id} v${r.version}`)), td(r.status === 'ACTIVE' ? pill('ACTIVE', 'p-in') : pill(strOr(r.status), 'p-out')), td(`${strOr(r.kind)} ${strOr(r.pool)} ±${r.widthPct}%`), td(isNum(r.expiresInH) ? `${r.expiresInH} h` : '—', 'num'), td(`${r.fires24h ?? 0} / ${r.firesTotal ?? 0}`, 'num'), td(isNum(r.netVsHoldUsd) ? signed(r.netVsHoldUsd) : '—', 'num')),
+    );
+    const grid = el('div', { class: 'earn-grid', style: 'margin-top:14px' });
+    const devLine = (x) => {
+      const o = objOr(x);
+      return `${o.deviations ?? 0} deviation(s) of ${o.graded ?? 0} graded · realized value ${isNum(o.deviationValueUsd) ? fmtUsd(o.deviationValueUsd) : '—'}${isNum(o.meanDeviationUsd) ? ` (mean ${fmtUsd(o.meanDeviationUsd)}, ${o.positive ?? 0} positive)` : ''}`;
+    };
+    grid.append(
+      el(
+        'div',
+        {},
+        el('h3', {}, 'Standing rules'),
+        ruleRows.length ? table([{ label: 'Rule' }, { label: 'Status' }, { label: 'Spec' }, { label: 'Expires', num: true }, { label: 'Fires 24 h / all', num: true }, { label: 'Net vs HOLD', num: true }], ruleRows) : empty('No active rule', 'Rules are set by accepted decisions; they expire after 48 h unless renewed.'),
+        arr(rules.ended).length ? el('div', { class: 'small muted', style: 'margin-top:6px' }, `Ended: ${arr(rules.ended).map((r) => `${r.id} ${strOr(r.status)}${r.reason ? ` (${r.reason})` : ''}, ${r.fires ?? 0} fire(s)`).join(' · ')}`) : '',
+      ),
+      el(
+        'div',
+        {},
+        el('h3', {}, 'Memory'),
+        dl([
+          ['Plan', dg.plan ? `${strOr(objOr(dg.plan).text)}${objOr(dg.plan).reviewDue ? ' (review due)' : ''}` : 'none'],
+          ['Notes', arr(objOr(dg.notes).r).map((n) => `${n[0]} [${n[3]}] ${n[4]}`).join(' · ') || 'none'],
+          ['Hypotheses (code-checked)', arr(objOr(dg.hyp).r).map((h) => `${h[0]} ${h[1]}: ${h[2]}${isNum(h[3]) ? ` (n=${h[3]})` : ''}`).join(' · ') || 'none'],
+          ['Calibration', dg.cal ? `n=${objOr(dg.cal).n} · incentives ×${fmtNum(objOr(dg.cal).incRatio, 2)} · fees ×${fmtNum(objOr(dg.cal).feeRatio, 2)} · in 90% band ${fmtPct(objOr(dg.cal).in90, 0)}` : 'no day-7 outcome yet'],
+          ['Scorecard', dg.score ? `beat HOLD ${fmtPct(objOr(dg.score).execBeatHold, 0)} · vs HOLD ${fmtUsd(objOr(dg.score).execVsHoldUsd)} · agrees with engine ${fmtPct(objOr(dg.score).agreeEngine, 0)} · deviations ${fmtUsd(objOr(dg.score).devVsEngineUsd)}` : 'no day-7 outcome yet'],
+          ['Chain', `${mem.events ?? 0} event(s), head ${strOr(mem.head, '').slice(0, 12)}…`],
+        ]),
+      ),
+      el(
+        'div',
+        {},
+        el('h3', {}, 'Deviation from the engine'),
+        dl([
+          ['Day 1', devLine(dev.day1)],
+          ['Day 7', devLine(dev.day7)],
+          ['Engine choice now', a.engineChoice ? `${strOr(a.engineChoice.id)} (${strOr(a.engineChoice.decision)})` : '—'],
+        ]),
+        el('h3', { style: 'margin-top:12px' }, 'Weekly risk budget'),
+        el('div', { class: 'small' }, `Held pot worst week ${isNum(rb.usedWorstWeekPctNav) ? `${fmtNum(rb.usedWorstWeekPctNav, 2)}%` : '—'} of NAV vs limit ${isNum(rb.limitWorstWeekPctNav) ? `${rb.limitWorstWeekPctNav}%` : '—'} (${strOr(rb.appetite)}; stress limit ${isNum(rb.stressLimitPctNav) ? `${rb.stressLimitPctNav}%` : '—'})`),
+        // meter scaled to twice the limit: the band (allowed) ends at the middle
+        isNum(rb.limitWorstWeekPctNav) && rb.limitWorstWeekPctNav > 0 ? shareMeter(isNum(rb.usedWorstWeekPctNav) ? rb.usedWorstWeekPctNav / (2 * rb.limitWorstWeekPctNav) : null, null, null, 0.5) : '',
+        el('div', { class: 'small muted', style: 'margin-top:6px' }, `${ct.sessions ?? 0} session(s) · ${ct.fires ?? 0} rule fire(s) (${ct.firesBlocked ?? 0} blocked) · ${ct.cosignRequired ?? 0} co-sign(s) · LLM ${fmtUsd(ct.llmCostUsd, 4)}`),
+      ),
+    );
+    b.append(grid);
+  }
+
+  // -------------------------------------------------------------------------------------------
   // Candidate table
   // -------------------------------------------------------------------------------------------
 
@@ -1845,6 +2012,7 @@
       safe(bodyOf('guard-card'), () => renderGuard(s));
       safe(bodyOf('candidates'), () => renderCandidates(s));
       safe(bodyOf('earning'), () => renderEarning(s));
+      safe(bodyOf('agent'), () => renderAgent(s));
       await Promise.all([
         loadLiveChart(s).catch((e) => bodyOf('live-chart').replaceChildren(errorBox(e))),
         loadTimeline(false).catch((e) => bodyOf('timeline').replaceChildren(errorBox(e))),

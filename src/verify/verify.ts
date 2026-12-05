@@ -20,6 +20,11 @@
  *                 The LLM call itself is NOT re-run: the API has no sampling controls.
  *   transactions  every receipt txId found on the mirror node with the recorded result (SUCCESS unless the
  *                 cycle recorded a failure for it).
+ *
+ * AGENT MODE (receipt v2, engineVersion earn-1.1.0) dispatches to ./verify-agent.ts: snapshot, engine policy re-run,
+ * the session loop REPLAYED with a scripted provider over the recorded responses (request bytes, tool outputs,
+ * validations, transcript chain, toolRoot, memory write), rule fires re-derived, policy, transactions. The LLM is never
+ * re-run. Base and earn-1.0.0 receipts are verified as before.
  */
 import { selectPromptCandidates } from '../agent/prompt.ts';
 import { dataFailurePreDecision, replayPreDecision } from '../core/context.ts';
@@ -28,6 +33,7 @@ import { HistoricalDataSource } from '../data/source.ts';
 import type { CandidateScore, Evaluation, MarketInputs } from '../engine/contract.ts';
 import { ENGINE_VERSION, evaluate } from '../engine/evaluate.ts';
 import { roundReceiptNumber, ReceiptSchema, verifyReceiptHash, type Receipt } from '../ledger/receipts.ts';
+import { ReceiptV2Schema, verifyReceiptV2Hash, type ReceiptV2 } from '../ledger/receipts-v2.ts';
 import { canonicalJson, hashObject, sha256Hex } from '../lib/hash.ts';
 import { livePreDecision, type LivePreInputs } from '../live/hooks.ts';
 import { lookupTx, mirrorTxIdOf } from '../live/reconcile.ts';
@@ -37,6 +43,7 @@ import type { DB } from '../store/db.ts';
 import { EARN_ENGINE_VERSION } from '../earn/contract.ts';
 import { Checks, errMsg, parse, sameNum, short, viaJson, type CycleRow, type StoredDecision, type VerifyCheck, type VerifyDeps } from './common.ts';
 import { earnEngineChecks } from './verify-earn.ts';
+import { agentCycleChecks } from './verify-agent.ts';
 
 export type { CheckStatus, VerifyCheck, VerifyDeps } from './common.ts';
 
@@ -44,7 +51,7 @@ export interface VerifyReport {
   target: string;
   cycleId: string | null;
   runId: string | null;
-  receipt: Receipt | null;
+  receipt: Receipt | ReceiptV2 | null;
   checks: VerifyCheck[];
   /** No FAIL among the checks. */
   pass: boolean;
@@ -104,6 +111,7 @@ export async function verifyReceiptSeq(deps: VerifyDeps, seq: number, depth = 0)
   }
 
   if (raw.chunk_info && (raw.chunk_info.total ?? 1) > 1) checks.add('single chunk', 'FAIL', `chunk ${raw.chunk_info.total} — receipts must be one chunk`);
+  if (doc.v === 2) return verifyReceiptV2Seq(deps, seq, raw, text, doc, checks);
   const parsed = ReceiptSchema.safeParse(doc);
   if (!parsed.success) return fail(`#${seq} is not a v1 decision receipt: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ').slice(0, 300)}`);
   const receipt = parsed.data;
@@ -151,6 +159,12 @@ export async function verifyCycle(deps: VerifyDeps, cycleId: string): Promise<Ve
     checks.add('stored receipt', 'FAIL', 'the cycle has no stored receipt');
     return { target: `cycle ${cycleId}`, cycleId, runId: c.run_id, receipt: null, checks: checks.list, pass: false };
   }
+  if ((receipt as unknown as { v?: unknown }).v === 2) {
+    const r2 = receipt as unknown as ReceiptV2;
+    const shape = ReceiptV2Schema.safeParse(r2);
+    checks.ok('receipt hash', shape.success && verifyReceiptV2Hash(r2), `stored v2 receipt decisionHash ${short(r2.decisionHash, 16)} valid (strict v2 schema)`, shape.success ? 'stored v2 receipt decisionHash does not match its content' : 'the stored v2 receipt does not match the v2 schema');
+    return finishV2(deps, c, r2, checks, `cycle ${cycleId}`);
+  }
   checks.ok('receipt hash', verifyReceiptHash(receipt), `stored receipt decisionHash ${short(receipt.decisionHash, 16)} valid`, 'stored receipt decisionHash does not match its content');
   return finish(deps, c, receipt, checks, `cycle ${cycleId}`);
 }
@@ -158,6 +172,56 @@ export async function verifyCycle(deps: VerifyDeps, cycleId: string): Promise<Ve
 // ---------------------------------------------------------------------------------------------
 // Shared checks
 // ---------------------------------------------------------------------------------------------
+
+/** `verify <hcs-seq>` for a v2 (agent-mode) receipt: schema, hash, canonical text, author, cycle lookup, then the agent checks. */
+async function verifyReceiptV2Seq(
+  deps: VerifyDeps,
+  seq: number,
+  raw: { payer_account_id?: string; consensus_timestamp?: string },
+  text: string,
+  doc: Record<string, unknown>,
+  checks: Checks,
+): Promise<VerifyReport> {
+  const parsed = ReceiptV2Schema.safeParse(doc);
+  if (!parsed.success) {
+    checks.add('receipt', 'FAIL', `#${seq} is not a v2 decision receipt: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ').slice(0, 300)}`);
+    return { target: `HCS #${seq}`, cycleId: null, runId: null, receipt: null, checks: checks.list, pass: false };
+  }
+  const receipt = parsed.data as ReceiptV2;
+  checks.ok('receipt hash', verifyReceiptV2Hash(doc), `v2 decisionHash ${short(receipt.decisionHash, 16)} = sha256(canonical receipt without decisionHash)`, 'v2 decisionHash does not match the receipt content');
+  checks.ok('receipt canonical', canonicalJson(doc) === text, 'published text is the canonical JSON (sorted keys)', 'published text is not the canonical serialization');
+  if (deps.expectedPayer) {
+    checks.ok('receipt author', raw.payer_account_id === deps.expectedPayer, `submitted by the hot account ${deps.expectedPayer} (topic submit key = agent key), consensus ${raw.consensus_timestamp ?? '?'}`, `payer ${raw.payer_account_id ?? '?'} is not the hot account ${deps.expectedPayer}`);
+  } else checks.add('receipt author', 'INFO', `payer ${raw.payer_account_id ?? '?'}, consensus ${raw.consensus_timestamp ?? '?'}`);
+  const db = deps.db;
+  const row = db.prepare(`SELECT decision_id, sequence FROM receipts WHERE decision_hash = ? AND (decision_id IS NULL OR decision_id NOT LIKE '%:grade') ORDER BY created_at DESC LIMIT 1`).get(receipt.decisionHash) as
+    | { decision_id: string | null; sequence: number | null }
+    | undefined;
+  let cycleId = row?.decision_id ?? null;
+  if (!cycleId || !loadCycle(db, cycleId)) {
+    cycleId = (db.prepare(`SELECT id FROM cycles WHERE json_valid(decision_json) AND json_extract(decision_json, '$.receipt.decisionHash') = ? LIMIT 1`).get(receipt.decisionHash) as { id: string } | undefined)?.id ?? null;
+  }
+  if (!cycleId) {
+    checks.add('cycle lookup', 'FAIL', `no stored cycle commits to decisionHash ${short(receipt.decisionHash, 16)} (verify needs the store that keeps the snapshot, transcript and memory)`);
+    return { target: `HCS #${seq}`, cycleId: null, runId: null, receipt, checks: checks.list, pass: false };
+  }
+  const c = loadCycle(db, cycleId)!;
+  checks.add('cycle lookup', 'PASS', `cycle ${cycleId}${row ? ` (receipts row, seq ${row.sequence ?? '?'})` : ' (by the receipt stored with the cycle)'}`);
+  const stored = parse<{ receipt?: ReceiptV2 }>(c.decision_json)?.receipt;
+  checks.ok('receipt = stored decision', !!stored && canonicalJson(stored) === canonicalJson(receipt), 'the HCS receipt equals the v2 receipt stored with the cycle', 'the HCS receipt differs from the receipt stored with the cycle');
+  if (c.receipt_seq !== null) checks.ok('receipt sequence', c.receipt_seq === seq, `cycles.receipt_seq = ${seq}`, `cycles.receipt_seq is ${c.receipt_seq}, not ${seq}`);
+  return finishV2(deps, c, receipt, checks, `HCS #${seq}`);
+}
+
+async function finishV2(deps: VerifyDeps, c: CycleRow, r: ReceiptV2, checks: Checks, target: string): Promise<VerifyReport> {
+  try {
+    await agentCycleChecks(deps, c, r, checks);
+    await txChecks(deps, r, parse<CycleRailJson>(c.rail_json), checks);
+  } catch (e) {
+    checks.add('verify', 'FAIL', `unexpected error: ${errMsg(e)}`);
+  }
+  return { target, cycleId: c.id, runId: c.run_id, receipt: r, checks: checks.list, pass: !checks.list.some((x) => x.status === 'FAIL') };
+}
 
 async function finish(deps: VerifyDeps, c: CycleRow, r: Receipt, checks: Checks, target: string): Promise<VerifyReport> {
   try {
@@ -403,7 +467,7 @@ function hashChecks(decision: StoredDecision, r: Receipt, checks: Checks): void 
 }
 
 /** Receipt tx ids = the rail record; each found on the mirror node with the recorded result. */
-async function txChecks(deps: VerifyDeps, r: Receipt, rail: CycleRailJson | null, checks: Checks): Promise<void> {
+async function txChecks(deps: VerifyDeps, r: { readonly txIds: readonly string[] }, rail: CycleRailJson | null, checks: Checks): Promise<void> {
   // --- transactions
   const railTx = rail?.txs.map((x) => x.txId) ?? [];
   if (r.txIds.length === 0) {
