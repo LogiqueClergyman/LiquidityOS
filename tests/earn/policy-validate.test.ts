@@ -116,11 +116,19 @@ describe('validateProposal truth table', () => {
     ]);
   });
 
-  it('POLICY (per-action cap / daily turnover on the real-world notional)', () => {
+  it('POLICY (daily turnover on the real-world notional); the per-action cap routes to co-sign (owner decision 2026-12-06)', () => {
     const r = validateProposal(snap, decision(), ctx({ policy: policyConfig({ perActionMaxUsd: 50 }) }), deps());
-    expect(r.codes).toEqual(['POLICY']);
-    expect(r.forModel.reasons).toEqual(['PER_ACTION_CAP']);
+    expect(r.accepted).toBe(true);
+    expect(r.codes).toEqual([]);
+    expect(r.requiresCosign).toBe(true);
+    expect(r.policy?.pass).toBe(true);
+    expect(r.policy?.reasons.map((x) => x.split(':')[0])).toEqual(['PER_ACTION_CAP']);
+    expect(validateProposal(snap, decision(), ctx(), deps()).requiresCosign).toBe(false);
     expect(validateProposal(snap, decision(), ctx({ turnoverTodayUsd: 2990 }), deps()).codes).toEqual(['POLICY']);
+    // per-action cap AND daily turnover: still a POLICY rejection
+    const both = validateProposal(snap, decision(), ctx({ turnoverTodayUsd: 2990, policy: policyConfig({ perActionMaxUsd: 50 }) }), deps());
+    expect(both.codes).toEqual(['POLICY']);
+    expect(both.forModel.reasons).toEqual(['PER_ACTION_CAP', 'DAILY_TURNOVER_CAP']);
   });
 
   it('NOT_EVALUATED (no cited evaluation with identical target + rule)', () => {

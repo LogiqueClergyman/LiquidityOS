@@ -123,4 +123,24 @@ export class RuleFactsTracker {
   totalFires(): number {
     return this.total;
   }
+
+  /** Serializable tracker state (loop resume). */
+  state(): RuleTrackerState {
+    return { outSince: this.outSince, fires: [...this.fires], total: this.total };
+  }
+
+  /** A tracker restored from `state()` (loop resume). */
+  static fromState(rule: StandingRule, startTs: number, st: RuleTrackerState): RuleFactsTracker {
+    const tr = new RuleFactsTracker(rule, startTs);
+    tr.outSince = st.outSince;
+    tr.fires = [...st.fires];
+    tr.total = st.total;
+    return tr;
+  }
+}
+
+export interface RuleTrackerState {
+  outSince: number | null;
+  fires: number[];
+  total: number;
 }

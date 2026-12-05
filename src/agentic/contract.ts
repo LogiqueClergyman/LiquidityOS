@@ -226,6 +226,8 @@ export interface PolicySimRequest {
   paths?: number; // default 2000 (4000 when a budget check is within 2 se)
   scenario?: PolicyScenario;
   seedHex: string;
+  /** Rules treated as renewed for the whole horizon (no expiry exit). Default true (owner decision 2026-12-06). */
+  renewRules?: boolean;
 }
 
 export interface PolicySimRow {
@@ -348,7 +350,16 @@ export type BuildTargetResult =
   | { ok: false; code: 'NOT_REALIZABLE' | 'INSUFFICIENT_FUNDS'; reason: string };
 
 /** Spec → the pot right after execution (costs deducted), at decision prices. Pure. */
-export type BuildTarget = (pot: PortfolioState, spec: TargetSpec, market: PortfolioMarket, opts?: { hbarUsd?: number }) => BuildTargetResult;
+export type BuildTarget = (pot: PortfolioState, spec: TargetSpec, market: PortfolioMarket, opts?: BuildTargetOptions) => BuildTargetResult;
+
+export interface BuildTargetOptions {
+  hbarUsd?: number;
+  /**
+   * Pools whose CURRENT position is kept untouched when the spec lists them (whatever its band / size), e.g. the other
+   * legs of a standing-rule fire. Additive (loop integration).
+   */
+  keep?: readonly PoolKey[];
+}
 
 /** Multi-day Monte Carlo of variants with their rules on one joint path set (common random numbers). Pure. */
 export type SimulatePolicy = (snap: Pick<SessionSnapshot, 'pot' | 'market' | 'history' | 'incentives' | 't'>, req: PolicySimRequest) => PolicySimResult;

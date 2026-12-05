@@ -48,16 +48,22 @@ export function validationContextOf(
   return ctx;
 }
 
-export function createEarnPolicyEngine(): EarnPolicyEngine {
+/** Optional overrides (tests: a cheaper simulator; the defaults are the real implementations). */
+export interface EarnPolicyEngineOverrides {
+  simulate?: SimulatePolicy;
+}
+
+export function createEarnPolicyEngine(overrides: EarnPolicyEngineOverrides = {}): EarnPolicyEngine {
+  const sim = overrides.simulate ?? simulatePolicy;
   const deps: ValidationDeps = {
-    simulate: simulatePolicy,
+    simulate: sim,
     checkRisk,
     buildTarget,
     validateRule: (rule) => validateRule(rule).errors,
   };
   const realizeDeps = { ruleStep, buildTarget };
   return {
-    simulate: simulatePolicy,
+    simulate: sim,
     checkRisk,
     ruleStep,
     buildTarget,
@@ -73,3 +79,4 @@ export function createEarnPolicyEngine(): EarnPolicyEngine {
 }
 
 export { buildTarget, chooseEnginePolicy, evaluateProposal, gradeSession, realizePolicy, sameSpec, specOfPot, validateProposal, worstCaseSauceShare };
+export { policyGateDryRun, type PolicyGateDryRun } from './validate.ts';

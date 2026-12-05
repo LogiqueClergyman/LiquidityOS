@@ -20,7 +20,7 @@ import { amountsV1, amountsV2, liquidityForCapital, liquidityV1ForCapital } from
 import { MIN_DEPLOY_USD } from '../../engine/candidates.ts';
 import { MIN_SWAP_USD, swapFeeAndImpactUsd } from '../../engine/costs.ts';
 import { getPool, sFromTick, tickFromS } from '../../data/pools.ts';
-import { MAX_LEG_FRAC_NAV, WIDTHS_PCT, type BuildTarget, type BuildTargetResult, type TargetLeg, type TargetSpec, type WidthPct } from '../../agentic/contract.ts';
+import { MAX_LEG_FRAC_NAV, WIDTHS_PCT, type BuildTarget, type BuildTargetOptions, type BuildTargetResult, type TargetLeg, type TargetSpec, type WidthPct } from '../../agentic/contract.ts';
 import { POOL_FAMILY, type AssetAmounts, type EarnCostModel, type IncentiveStream, type PoolKey, type PoolPosition, type PortfolioMarket, type PortfolioState, type V1Position, type V2PoolKey, type V2Position } from '../contract.ts';
 import { clmmBuyBaseExactOut, clmmSellBaseExactIn, type CostItem, DEFAULT_EARN_COSTS, type ProfileArrays, profileArrays } from '../costs.ts';
 import { holdingsOf, navUsd, positionAmounts, valueUsd } from '../portfolio.ts';
@@ -154,7 +154,7 @@ function newPosAmounts(pos: PoolPosition, market: PortfolioMarket): AssetAmounts
 const LABEL: Record<PoolKey, string> = { 'v2:9': 'pool-9', 'v2:2': 'pool-2', 'v1:160': 'V1 160', 'v1:156': 'V1 156' };
 
 /** Build with an explicit cost model (the exported `buildTarget` uses DEFAULT_EARN_COSTS). */
-export function buildTargetWith(costs: EarnCostModel, pot: PortfolioState, spec: TargetSpec, market: PortfolioMarket, opts: { hbarUsd?: number } = {}): BuildTargetResult {
+export function buildTargetWith(costs: EarnCostModel, pot: PortfolioState, spec: TargetSpec, market: PortfolioMarket, opts: BuildTargetOptions = {}): BuildTargetResult {
   const problems = specProblems(spec);
   if (problems.length > 0) return { ok: false, code: 'NOT_REALIZABLE', reason: problems.join('; ') };
   const S = market.base.S;
@@ -175,6 +175,12 @@ export function buildTargetWith(costs: EarnCostModel, pot: PortfolioState, spec:
   for (const pool of ALL_POOLS) {
     const cur = findPos(pot, pool);
     const leg = legByPool.get(pool);
+    // opts.keep: a listed pool's current position stays exactly as it is (standing-rule fires keep the other legs)
+    if (cur && leg && opts.keep?.includes(pool)) {
+      kept.push(pool);
+      positions.push({ ...cur });
+      continue;
+    }
     const targetUsd = leg ? leg.fracNav * nav : 0;
     if (leg && targetUsd < MIN_DEPLOY_USD) return { ok: false, code: 'NOT_REALIZABLE', reason: `${pool}: leg value $${targetUsd.toFixed(2)} < $${MIN_DEPLOY_USD}` };
     const P = poolPrice(pool, market);

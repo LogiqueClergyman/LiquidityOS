@@ -13,11 +13,13 @@
  *   7 risk           CheckRisk → RISK_BUDGET / STRESS; MC_NOISE → re-run at 4,000 paths (same seed) and re-check
  *   8 POLICY         policy-gate actionChecks dry run on the move notional at real-world prices (HBAR at market S,
  *                    SAUCE at R·S, USDC $1) with ctx.turnoverTodayUsd (contract allowlist / slippage are checked at
- *                    execution on the real plan; the dry run passes ctx.contractIds, default none)
+ *                    execution on the real plan; the dry run passes ctx.contractIds, default none). A notional above
+ *                    policy.perActionMaxUsd alone is NOT a rejection: the proposal is accepted with requiresCosign
+ *                    (owner approval route; owner decision 2026-12-06) — see policyGateDryRun.
  *   9 NOT_EVALUATED  no cited evaluate_target call with the identical target (legs sorted by pool) + rule
  *  10 CITATION       every cite is 'B' or a known call id; every number in the justification appears at display
  *                    precision in a cited output or the briefing
- *  11 autonomy cap   notional > ctx.autonomyCapUsd → requiresCosign (still accepted)
+ *  11 autonomy cap   notional > ctx.autonomyCapUsd (or the per-action cap of step 8) → requiresCosign (still accepted)
  * HOLD is always accepted.
  */
 import { AGENT_ENGINE_VERSION, MAX_LEG_FRAC_NAV, WIDTHS_PCT, type AgentDecision, type BuildTarget, type BuildTargetResult, type CheckRisk, type PolicySimResult, type RiskCheck, type SimulatePolicy, type StandingRule, type TargetSpec, type ValidationCode, type ValidationResult } from '../../agentic/contract.ts';
@@ -251,6 +253,37 @@ export function moveNotionalUsd(pot: PortfolioState, state: PortfolioState, cost
   return usd;
 }
 
+// ───────────────────────────── policy gate dry run (shared with the engine decider and rule fires) ─────────────────────────────
+
+export interface PolicyGateDryRun {
+  /** False only for reasons other than the per-action cap (daily turnover, invalid input, …). */
+  pass: boolean;
+  /** Every reason of the gate (the per-action cap included). */
+  reasons: string[];
+  notionalUsd: number;
+  /** The per-action cap is exceeded: execution needs the owner's co-sign (not a rejection). */
+  requiresCosign: boolean;
+}
+
+/**
+ * actionChecks dry run of the move pot → state at real-world prices with the per-action cap turned into a co-sign
+ * requirement (PER_ACTION_CAP reasons do not fail the dry run; they set requiresCosign).
+ */
+export function policyGateDryRun(
+  pot: PortfolioState,
+  state: PortfolioState,
+  costUsd: number,
+  market: PortfolioMarket,
+  ctx: { turnoverTodayUsd: number; policy?: PolicyConfig; contractIds?: readonly string[] },
+): PolicyGateDryRun {
+  const S = market.base.S;
+  const notionalUsd = moveNotionalUsd(pot, state, costUsd, market, { hbarUsd: S, sauceUsd: market.R * S });
+  const gate = actionChecks({ notionalUsd, turnoverTodayUsd: ctx.turnoverTodayUsd, contractIds: ctx.contractIds ?? [], minOutsPositive: true, slippageBps: DRY_RUN_SLIPPAGE_BPS, needsHbar: 0 }, ctx.policy ?? DEFAULT_POLICY);
+  const cap = gate.reasons.filter((r) => r.startsWith('PER_ACTION_CAP'));
+  const other = gate.reasons.filter((r) => !r.startsWith('PER_ACTION_CAP'));
+  return { pass: other.length === 0, reasons: gate.reasons, notionalUsd, requiresCosign: cap.length > 0 };
+}
+
 // ───────────────────────────── core evaluation (shared with evaluate_target) ─────────────────────────────
 
 export interface ProposalEvaluation {
@@ -363,10 +396,12 @@ export function validateProposal(snap: ValidationSnapshot, decision: AgentDecisi
     return reject(ev.failCodes, { worstWeekPctNav: r2(risk.worstWeekPctNav), limitWorstWeekPctNav: risk.limitWorstWeek, stressPctNav: r2(risk.stressPctNav), limitStressPctNav: risk.limitStress, meanPctNav: r2(row?.excessPctNav.mean ?? 0), paths: sim.paths }, common);
   }
 
-  // 8 POLICY (dry run at real-world prices)
-  const S = snap.market.base.S;
-  const notionalUsd = moveNotionalUsd(snap.pot, build.state, build.costUsd, snap.market, { hbarUsd: S, sauceUsd: snap.market.R * S });
-  const gate = actionChecks({ notionalUsd, turnoverTodayUsd: ctx.turnoverTodayUsd, contractIds: ctx.contractIds ?? [], minOutsPositive: true, slippageBps: DRY_RUN_SLIPPAGE_BPS, needsHbar: 0 }, ctx.policy ?? DEFAULT_POLICY);
+  // 8 POLICY (dry run at real-world prices; the per-action cap routes to co-sign instead of rejecting)
+  const gateCtx: Parameters<typeof policyGateDryRun>[4] = { turnoverTodayUsd: ctx.turnoverTodayUsd };
+  if (ctx.policy) gateCtx.policy = ctx.policy;
+  if (ctx.contractIds) gateCtx.contractIds = ctx.contractIds;
+  const gate = policyGateDryRun(snap.pot, build.state, build.costUsd, snap.market, gateCtx);
+  const notionalUsd = gate.notionalUsd;
   const policy = { pass: gate.pass, reasons: gate.reasons };
   common.policy = policy;
   if (!gate.pass) return reject(['POLICY'], { notionalUsd: r2(notionalUsd), turnoverTodayUsd: r2(ctx.turnoverTodayUsd), reasons: gate.reasons.map((r) => r.split(':')[0]) }, common);
@@ -382,7 +417,7 @@ export function validateProposal(snap: ValidationSnapshot, decision: AgentDecisi
   if (badCites.length > 0 || unmatched.length > 0) return reject(['CITATION'], { unknownCites: badCites, unmatchedNumbers: unmatched.map((n) => n.text).slice(0, 8) }, common);
 
   // 11 autonomy cap
-  const requiresCosign = notionalUsd > ctx.autonomyCapUsd;
+  const requiresCosign = gate.requiresCosign || notionalUsd > ctx.autonomyCapUsd;
   return {
     accepted: true,
     codes: [],

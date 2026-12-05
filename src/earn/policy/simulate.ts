@@ -207,6 +207,12 @@ export interface SimContext {
   epochStep: number;
   epochMult: number;
   notes: string[];
+  /**
+   * Rules are treated as renewed for the whole horizon (`RuleFacts.expired` always false). Set by simulatePolicy
+   * (PolicySimRequest.renewRules, default true: owner decision 2026-12-06 — a 7-day simulation assumes the rule is
+   * renewed at each session); unset/false = contract expiry semantics (the leg exits at expiresInH).
+   */
+  renewRules?: boolean;
 }
 
 function histShare(obs: LiquidityObs | undefined, weights: 'time' | 'notional', crowding: number, fallbackL: number): ShareFn {
@@ -549,7 +555,7 @@ export function runVariant(ctx: SimContext, ps: Pick<Paths7d, 'N' | 'T' | 'S' | 
           incentiveUsdPerDay: incUsdDay,
           runningExcessPctNav: runExc,
           fires24h: fires.length,
-          expired: tsec >= rule.expiresInH * 3600,
+          expired: ctx.renewRules === true ? false : tsec >= rule.expiresInH * 3600,
         });
         if (action.kind === 'none') continue;
         if (action.kind === 'recentre') {
@@ -789,6 +795,7 @@ export const simulatePolicy: SimulatePolicy = (snap, req: PolicySimRequest): Pol
   }
   const T = req.horizonDays * STEPS_PER_DAY;
   const ctx = buildSimContext(snap, T, req.scenario);
+  ctx.renewRules = req.renewRules !== false;
   const paths = makePaths7d(snap.history, { S0: ctx.S0, R0: ctx.R0, horizonSteps: T, paths: N, seedHex: req.seedHex, scenario: req.scenario });
   const variants = [holdVariant(snap.pot), ...req.variants];
   const runs = variants.map((v) => runVariant(ctx, paths, v));
@@ -813,7 +820,13 @@ export const simulatePolicy: SimulatePolicy = (snap, req: PolicySimRequest): Pol
   if (snap.history.containsJump) notes.push('history contains a ≥10% daily R move: the bootstrap replays it (conservative tail, "FHS ghost")');
   notes.push('tail regime shifts are not forecast: the jump overlay only makes them possible; delay/threshold rule effects on CVaR are understated');
   notes.push('stress weeks are 7-day deterministic paths evaluated with the same accounting (history-mean volumes)');
-  if (req.variants.some((v) => v.rules.length > 0)) notes.push('standing rules exit their leg at expiry (≤ 72 h, contract RuleStep): the rest of the horizon holds the exit proceeds idle');
+  if (req.variants.some((v) => v.rules.length > 0)) {
+    notes.push(
+      ctx.renewRules
+        ? 'standing rules are treated as renewed for the whole horizon (no expiry exit)'
+        : 'standing rules exit their leg at expiry (≤ 72 h, contract RuleStep): the rest of the horizon holds the exit proceeds idle',
+    );
+  }
   return {
     engineVersion: AGENT_ENGINE_VERSION,
     horizonDays: req.horizonDays,
