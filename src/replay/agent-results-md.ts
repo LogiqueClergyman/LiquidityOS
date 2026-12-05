@@ -7,7 +7,7 @@
  * (engine-1.1, base agent, earn-1.0.0, baselines — each run once); the LLM agent (pending a key: exact commands and
  * cost estimates for the cheap dev model and Claude Sonnet / Haiku 5.5); notes.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ROOT } from '../config/env.ts';
 import { RISK_BUDGETS } from '../agentic/contract.ts';
@@ -326,6 +326,46 @@ function weekSection(db: DB): string[] {
   return out;
 }
 
+/** Saved DEV_WEEK reports of earlier prompt versions (data/replay/agent-dev-week-prompt-<version>.json). */
+export const DEV_WEEK_PROMPT_DIR = resolve(ROOT, 'data', 'replay');
+
+function promptIterationLines(db: DB, dir = DEV_WEEK_PROMPT_DIR): string[] {
+  const rows: string[] = [];
+  const add = (r: AgentReplayReport, note: string): void => {
+    const m = r.strategies[r.agentKey];
+    const p = r.process;
+    rows.push(
+      `| \`${(r.promptVersion ?? '–').slice(0, 8)}\` | ${r.model} | ${p.sessions} | ${JSON.stringify(p.ends)} | ${f2(p.requestsPerSession.mean)} | ${p.deviation.deviating} | ${p.executedSessions} | ${sgn(m?.excessVsHoldUsd)} | ${note} |`,
+    );
+  };
+  let files: string[] = [];
+  try {
+    files = readdirSync(dir).filter((f) => /^agent-dev-week-prompt-[0-9a-f]+\.json$/.test(f)).sort();
+  } catch {
+    files = [];
+  }
+  for (const f of files) {
+    try {
+      const r = JSON.parse(readFileSync(resolve(dir, f), 'utf8')) as AgentReplayReport;
+      if (r.kind === 'agent-replay-report') add(r, 'saved before the next prompt change');
+    } catch {
+      /* ignore unreadable files */
+    }
+  }
+  const cur = (db.prepare("SELECT id FROM runs WHERE status = 'done' AND id LIKE 'agent-dev-dev_week-%' ORDER BY created_at").all() as Array<{ id: string }>).map((x) => readAgentReport(db, x.id)).filter((r): r is AgentReplayReport => r !== null && r.decider === 'agent');
+  for (const r of cur) add(r, 'current (in §5)');
+  if (rows.length === 0) return [];
+  return [
+    'Prompt iterations on DEV_WEEK (development window; HOLDOUT-2 weeks were run only after the prompt was frozen):',
+    '',
+    '| Prompt | Model | Sessions | Ends | Requests / session | Deviations from the engine | Executed | Excess vs hold $ | Note |',
+    '|---|---|---|---|---|---|---|---|---|',
+    '| `be4fe57f` | nvidia/nemotron-3.5-super-vl-120b-a12b | 12 (aborted) | {"HOLD_TRUNCATED":11,"HOLD":1} | 1 | – | 0 | – | 4,096-token request cap: the model reasons 2.5–4k tokens before its first call; limits raised to 16k / 40k |',
+    ...rows,
+    '',
+  ];
+}
+
 function llmSection(db: DB, i: AgentResultsInput): string[] {
   const vEst = sessionEstimate(db, db.prepare('SELECT 1 FROM runs WHERE id = ?').get(AGENT_RESULT_RUNS.validate) ? AGENT_RESULT_RUNS.validate : null, windowDays(VALIDATE));
   const hEst = sessionEstimate(db, db.prepare('SELECT 1 FROM runs WHERE id = ?').get(AGENT_RESULT_RUNS.h2Engine) ? AGENT_RESULT_RUNS.h2Engine : null, windowDays(HOLDOUT2));
@@ -454,6 +494,7 @@ export function agentResultsMarkdown(i: AgentResultsInput): string {
 
   L.push('## 5. One-week windows: engine-1.1 vs the LLM agent on the same week', '');
   L.push(...weekSection(db));
+  L.push(...promptIterationLines(db));
 
   L.push('## 6. LLM agent (decider `agent`): commands and cost', '');
   L.push(...llmSection(db, i));
