@@ -92,6 +92,28 @@ export interface StandingRule {
   expiresInH: number; // 6..72 (default 48)
 }
 
+/** Facts a rule sees at one 5-minute check (computed by code from data at or before the check time). */
+export interface RuleFacts {
+  t: number;
+  /** Seconds the leg has been continuously out of range (0 in range). */
+  outOfRangeSec: number;
+  /** How far the price is beyond the band edge, in % of price (0 in range). */
+  beyondPct: number;
+  /** Our modeled incentive rate for the leg at t (USD/day), null if the pool has no incentive. */
+  incentiveUsdPerDay: number | null;
+  /** Running excess of the leg vs its benchmark since the rule's start, % of NAV (null when unknown). */
+  runningExcessPctNav: number | null;
+  /** Fires of this rule in the trailing 24 h. */
+  fires24h: number;
+  /** The rule's expiry has passed. */
+  expired: boolean;
+}
+
+export type RuleAction = { kind: 'none' } | { kind: 'recentre' } | { kind: 'exit'; reason: 'INCENTIVE_LOW' | 'STOP_LOSS' | 'EXPIRED' };
+
+/** One deterministic rule evaluation (shared by the simulator, realized grading/backtests and the live/replay executor). */
+export type RuleStep = (rule: StandingRule, facts: RuleFacts) => RuleAction;
+
 export const DEFAULT_RULE_EXPIRY_H = 48;
 export const MAX_ACTIVE_RULES = 3;
 
