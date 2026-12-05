@@ -4,8 +4,16 @@
  *
  * Write tools (BaseTransactionTool):  saucerswap_v2_mint, saucerswap_v2_exit, saucerswap_v2_burn,
  *   saucerswap_v2_swap_exact_in, saucerswap_v1_add_liquidity, saucerswap_v1_remove_liquidity,
- *   saucerswap_v1_swap_exact_in, hts_token_allowance (bounded).
+ *   saucerswap_v1_swap_exact_in, hts_token_allowance (bounded),
+ *   earning mode: saucerswap_farm_deposit, saucerswap_farm_withdraw (MasterChef), hts_associate_token,
+ *   hedera_stake_account (native staking of the hot account).
  * Query tools (BaseQueryTool):        saucerswap_v2_positions, saucerswap_v2_pool_state.
+ *
+ * Earning-mode generalization (backward compatible: every existing input keeps its meaning and bytes):
+ *   - V2 mint / exit take an optional `pool` ('v2:9' USDC/WHBAR twin = default, 'v2:2' WHBAR/SAUCE twin with token0 =
+ *     WHBAR: the HBAR side is token0, the exit collects SAUCE → us and WHBAR → NPM + unwrapWHBAR);
+ *   - swaps take the directions hbar->sauce / sauce->hbar as well;
+ *   - V1 add / remove take an optional `pair` ('v1:160' = default, 'v1:156' SAUCE) with tokenAmount / minToken.
  *
  * Lifecycle (verified in the installed 4.2.0 dist, `BaseTool.execute`):
  *   [pre hooks] → normalizeParams → [postNorm hooks] → coreAction → [postCore hooks] → secondaryAction → [post hooks],
@@ -62,12 +70,19 @@ import { DEFAULT_POLICY, FORBIDDEN_CONTRACTS, type PolicyConfig } from '../../po
 import { actionChecks, normalizeContractId } from '../../policy/gate.ts';
 import {
   decodePositions,
+  farmDepositCall,
+  farmWithdrawCall,
   longZero,
   poolV2Iface,
   positionsCallData,
+  swapIntent,
+  swapKind,
+  SWAP_DIRECTIONS,
   TESTNET_SAUCER,
-  v1AddCall,
-  v1RemoveCall,
+  v1AddIntent,
+  v1AddTokenCall,
+  v1RemoveIntent,
+  v1RemoveTokenCall,
   v1SwapExactInCall,
   v2BurnCall,
   v2ExitCall,
@@ -77,6 +92,8 @@ import {
   type SaucerAddresses,
   type SwapDir,
 } from '../../venues/saucerswap-calls.ts';
+import { MAX_ASSOCIATE_TOKENS, stakeAccountTx, tokenAssociateTx } from '../../venues/hedera-account.ts';
+import { TESTNET_REGISTRY, v1Twin } from '../../venues/testnet-pools.ts';
 
 export const PLUGIN_NAME = 'liquidityos-saucerswap';
 export const PLUGIN_VERSION = '0.1.0';
@@ -92,6 +109,10 @@ export const LIQUIDITYOS_TOOLS = {
   HTS_TOKEN_ALLOWANCE: 'hts_token_allowance',
   V2_POSITIONS: 'saucerswap_v2_positions',
   V2_POOL_STATE: 'saucerswap_v2_pool_state',
+  FARM_DEPOSIT: 'saucerswap_farm_deposit',
+  FARM_WITHDRAW: 'saucerswap_farm_withdraw',
+  HTS_ASSOCIATE_TOKEN: 'hts_associate_token',
+  HEDERA_STAKE_ACCOUNT: 'hedera_stake_account',
 } as const;
 
 export const WRITE_TOOL_METHODS: readonly string[] = [
@@ -103,6 +124,10 @@ export const WRITE_TOOL_METHODS: readonly string[] = [
   LIQUIDITYOS_TOOLS.V1_REMOVE_LIQUIDITY,
   LIQUIDITYOS_TOOLS.V1_SWAP_EXACT_IN,
   LIQUIDITYOS_TOOLS.HTS_TOKEN_ALLOWANCE,
+  LIQUIDITYOS_TOOLS.FARM_DEPOSIT,
+  LIQUIDITYOS_TOOLS.FARM_WITHDRAW,
+  LIQUIDITYOS_TOOLS.HTS_ASSOCIATE_TOKEN,
+  LIQUIDITYOS_TOOLS.HEDERA_STAKE_ACCOUNT,
 ];
 export const QUERY_TOOL_METHODS: readonly string[] = [LIQUIDITYOS_TOOLS.V2_POSITIONS, LIQUIDITYOS_TOOLS.V2_POOL_STATE];
 
@@ -110,6 +135,8 @@ export const QUERY_TOOL_METHODS: readonly string[] = [LIQUIDITYOS_TOOLS.V2_POSIT
 export const CONTRACT_MAX_FEE_HBAR = 15;
 /** Latest accepted deadline (seconds ahead). */
 export const MAX_DEADLINE_AHEAD_SEC = 3600;
+/** Largest MasterChef deposit fee a tool attaches (the fee is not refunded; testnet ≈ 5.5 HBAR = $0.25). */
+export const MAX_FARM_FEE_TINYBAR = 20n * 100_000_000n;
 
 // ---------------------------------------------------------------------------------------------
 // Action metadata: tool → transaction strategy (keyed by the built transaction object)
@@ -181,13 +208,16 @@ const slippageBps = z.number().int().min(0).max(10_000).describe('Slippage the m
 const deadline = z.number().int().positive().optional().describe('Unix seconds; default now + 600 s, at most now + 3600 s');
 const decisionId = z.string().min(1).max(200).optional().describe('LiquidityOS decision id (actions.decision_id)');
 const entityId = z.string().regex(/^\d+\.\d+\.\d+$/, 'Hedera entity id "shard.realm.num"');
-const direction = z.enum(['hbar->usdc', 'usdc->hbar']);
+const direction = z.enum(SWAP_DIRECTIONS as unknown as [SwapDir, ...SwapDir[]]);
+const v2Pool = z.enum(['v2:9', 'v2:2']).optional().describe("V2 pool (testnet twin of the mainnet pool key): 'v2:9' USDC/WHBAR (default), 'v2:2' WHBAR/SAUCE (token0 = WHBAR)");
+const v1Pair = z.enum(['v1:160', 'v1:156']);
 
 export const v2MintParameters = z.object({
+  pool: v2Pool,
   tickLower: tick,
   tickUpper: tick,
-  amount0Desired: uint.describe('USDC base units'),
-  amount1Desired: uint.describe('HBAR tinybar (sent as value)'),
+  amount0Desired: uint.describe('token0 base units: USDC (v2:9) or HBAR tinybar sent as value (v2:2)'),
+  amount1Desired: uint.describe('token1 base units: HBAR tinybar sent as value (v2:9) or SAUCE (v2:2)'),
   amount0Min: uint,
   amount1Min: uint,
   feePayTinybar: uint.describe('SaucerSwap mint fee to attach (tinybar, margin included; the excess is refunded)'),
@@ -197,10 +227,11 @@ export const v2MintParameters = z.object({
   decisionId,
 });
 export const v2ExitParameters = z.object({
+  pool: v2Pool,
   serial,
   liquidity: uint.describe('Liquidity to remove; "0" collects only'),
-  amount0Min: uint.describe('USDC minimum of the decrease'),
-  amount1Min: uint.describe('HBAR minimum of the decrease and of unwrapWHBAR'),
+  amount0Min: uint.describe('token0 minimum of the decrease (v2:9 USDC; v2:2 HBAR, also the unwrapWHBAR minimum)'),
+  amount1Min: uint.describe('token1 minimum of the decrease (v2:9 HBAR, also the unwrapWHBAR minimum; v2:2 SAUCE)'),
   slippageBps,
   deadline,
   decisionId,
@@ -208,22 +239,56 @@ export const v2ExitParameters = z.object({
 export const v2BurnParameters = z.object({ serial, decisionId });
 export const swapExactInParameters = z.object({
   direction,
-  amountIn: uint.describe('tinybar (hbar->usdc) or USDC base units (usdc->hbar)'),
-  minOut: uint.describe('USDC base units (hbar->usdc) or tinybar (usdc->hbar); must be > 0'),
+  amountIn: uint.describe('tinybar (hbar->x) or token base units (usdc->hbar, sauce->hbar)'),
+  minOut: uint.describe('token base units (hbar->x) or tinybar (x->hbar); must be > 0'),
   slippageBps,
   deadline,
   decisionId,
 });
 export const v1AddParameters = z.object({
-  usdcAmount: uint,
-  minUsdc: uint,
+  pair: v1Pair.optional().describe("V1 pair (testnet twin): 'v1:160' USDC/WHBAR (default), 'v1:156' WHBAR/SAUCE"),
+  usdcAmount: uint.optional().describe('USDC base units (pair v1:160; or use tokenAmount)'),
+  minUsdc: uint.optional(),
+  tokenAmount: uint.optional().describe('Non-HBAR token base units (USDC for v1:160, SAUCE for v1:156)'),
+  minToken: uint.optional(),
   minHbar: uint,
   hbarPayTinybar: uint.describe('HBAR attached (tinybar); the unused part is refunded'),
   slippageBps,
   deadline,
   decisionId,
 });
-export const v1RemoveParameters = z.object({ lpAmount: uint, minUsdc: uint, minHbar: uint, slippageBps, deadline, decisionId });
+export const v1RemoveParameters = z.object({
+  pair: v1Pair.optional().describe("V1 pair (testnet twin): 'v1:160' USDC/WHBAR (default), 'v1:156' WHBAR/SAUCE"),
+  lpAmount: uint,
+  minUsdc: uint.optional().describe('USDC minimum (pair v1:160; or use minToken)'),
+  minToken: uint.optional().describe('Non-HBAR token minimum (USDC for v1:160, SAUCE for v1:156)'),
+  minHbar: uint,
+  slippageBps,
+  deadline,
+  decisionId,
+});
+export const farmDepositParameters = z.object({
+  pair: v1Pair.describe('V1 pair whose LP token is staked in its MasterChef farm'),
+  amount: uint.describe('LP base units (needs an LP allowance to the MasterChef)'),
+  feePayTinybar: uint.describe('MasterChef deposit fee attached (tinybar ≥ tinycentsToTinybars(depositFee())); not refunded'),
+  decisionId,
+});
+export const farmWithdrawParameters = z.object({
+  pair: v1Pair.describe('V1 pair whose staked LP is withdrawn from its MasterChef farm (pending SAUCE rewards are paid out)'),
+  amount: uint.describe('LP base units'),
+  decisionId,
+});
+export const associateParameters = z.object({
+  tokenIds: z.array(entityId).min(1).max(MAX_ASSOCIATE_TOKENS).describe('LiquidityOS tokens to associate with the hot account (never WHBAR)'),
+  accountId: entityId.optional().describe('Must be the hot account (default)'),
+  decisionId,
+});
+export const stakeParameters = z.object({
+  nodeId: z.number().int().min(0).describe('Consensus node id to stake the hot account to (native staking; funds are never locked)'),
+  declineReward: z.boolean().optional().describe('Decline staking rewards (default false)'),
+  accountId: entityId.optional().describe('Must be the hot account (default)'),
+  decisionId,
+});
 export const allowanceParameters = z.object({
   tokenId: entityId,
   spenderId: entityId,
@@ -285,6 +350,10 @@ export interface LiquidityOsPluginOptions {
   tokenBalance?: (accountId: string, tokenId: string) => Promise<bigint>;
   /** Per-token fungible allowance caps in base units, overriding the defaults. */
   allowanceCaps?: Record<string, bigint>;
+  /** Node ids the hot account may stake to (default: the testnet registry's verified nodes). */
+  stakingNodeIds?: readonly number[];
+  /** Largest MasterChef deposit fee (tinybar) a farm deposit may attach (default MAX_FARM_FEE_TINYBAR). */
+  maxFarmFeeTinybar?: bigint;
 }
 
 interface ToolEnv {
@@ -296,6 +365,8 @@ interface ToolEnv {
   reader?: SaucerSwapReader;
   tokenBalance?: (accountId: string, tokenId: string) => Promise<bigint>;
   allowanceCaps: Record<string, bigint>;
+  stakingNodeIds: readonly number[];
+  maxFarmFeeTinybar: bigint;
 }
 
 function mirrorService(context: Context, client: Client): IHederaMirrornodeService {
@@ -317,6 +388,10 @@ export interface NormalisedWrite {
   contract?: { contractId: string; functionParameters: Uint8Array; gas: number; payableAmount?: number };
   /** Allowance approvals (exact base units). */
   approval?: { tokenId: string; spenderId: string; ownerId: string; amount?: string; serial?: number };
+  /** HTS token association of the hot account. */
+  associate?: { accountId: string; tokenIds: string[] };
+  /** Native staking of the hot account (AccountUpdate stakedNodeId only). */
+  stake?: { accountId: string; nodeId: number; declineReward: boolean };
   checks: WriteChecks;
   intent: Record<string, unknown>;
   decisionId?: string;
@@ -360,6 +435,10 @@ abstract class LiquidityOsWriteTool extends BaseTransactionTool {
         ap.serial !== undefined
           ? t.approveTokenNftAllowance(new NftId(TokenId.fromString(ap.tokenId), ap.serial), ap.ownerId, ContractId.fromString(ap.spenderId))
           : t.approveTokenAllowance(TokenId.fromString(ap.tokenId), ap.ownerId, ContractId.fromString(ap.spenderId), BigInt(ap.amount ?? '0'));
+    } else if (n.associate) {
+      tx = tokenAssociateTx(n.associate.accountId, n.associate.tokenIds);
+    } else if (n.stake) {
+      tx = stakeAccountTx(n.stake.accountId, n.stake.nodeId, n.stake.declineReward);
     } else throw new Error(`${this.method}: nothing to build`);
     const meta: ActionMeta = { method: this.method, kind: n.kind, venue: n.venue, intent: n.intent };
     if (n.decisionId) meta.decisionId = n.decisionId;
@@ -384,6 +463,13 @@ abstract class LiquidityOsWriteTool extends BaseTransactionTool {
     return BigInt(d);
   }
 
+  /** The hot account (the only account these tools act for). */
+  protected hotAccount(accountId: string | undefined, reasons: string[]): string {
+    const id = accountId ?? this.env.hotId;
+    if (id !== this.env.hotId) reasons.push(`OWNER: ${id} is not the hot account ${this.env.hotId}`);
+    return id;
+  }
+
   protected contract(spec: ContractCallSpec): NonNullable<NormalisedWrite['contract']> {
     if (spec.payableTinybar < 0n || spec.payableTinybar > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error(`${this.method}: payable ${spec.payableTinybar} tinybar out of range`);
     const c: NonNullable<NormalisedWrite['contract']> = { contractId: spec.contractId, functionParameters: getBytes(spec.data), gas: spec.gas };
@@ -395,10 +481,12 @@ abstract class LiquidityOsWriteTool extends BaseTransactionTool {
 class V2MintTool extends LiquidityOsWriteTool {
   override method = LIQUIDITYOS_TOOLS.V2_MINT;
   override name = 'SaucerSwap V2 mint';
-  override description = 'Mint a SaucerSwap V2 USDC/HBAR position: multicall[mint, refundETH] on the NonfungiblePositionManager; payable = mint fee + HBAR amount. Outputs go to the hot account.';
+  override description =
+    "Mint a SaucerSwap V2 position on a registered pool (pool 'v2:9' USDC/HBAR by default, 'v2:2' HBAR/SAUCE): multicall[mint, refundETH] on the NonfungiblePositionManager; payable = mint fee + HBAR amount. Outputs go to the hot account.";
   override parameters = v2MintParameters;
   protected prepare(raw: unknown, _c: Context, _cl: Client, reasons: string[]) {
     const p = raw as z.infer<typeof v2MintParameters>;
+    const pool = p.pool ?? 'v2:9';
     const [a0, a1, m0, m1, fee] = [big(p.amount0Desired), big(p.amount1Desired), big(p.amount0Min), big(p.amount1Min), big(p.feePayTinybar)];
     if (!(p.tickLower < p.tickUpper)) reasons.push(`INVALID_INPUT: tickLower ${p.tickLower} must be < tickUpper ${p.tickUpper}`);
     if (a0 + a1 <= 0n) reasons.push('INVALID_INPUT: nothing to mint');
@@ -407,6 +495,7 @@ class V2MintTool extends LiquidityOsWriteTool {
     const spec = v2MintCall(
       { tickLower: p.tickLower, tickUpper: p.tickUpper, amount0Desired: a0, amount1Desired: a1, amount0Min: m0, amount1Min: m1, recipient: this.env.hotEvm, deadline: this.deadline(p.deadline, reasons), feePayTinybar: fee },
       this.env.a,
+      pool,
     );
     const quote: Record<string, unknown> = { tickLower: p.tickLower, tickUpper: p.tickUpper, amount0Desired: p.amount0Desired, amount1Desired: p.amount1Desired, amount0Min: p.amount0Min, amount1Min: p.amount1Min };
     if (p.liquidity !== undefined) quote.liquidity = p.liquidity;
@@ -415,7 +504,7 @@ class V2MintTool extends LiquidityOsWriteTool {
       venue: 'saucerswap-v2',
       contract: this.contract(spec),
       checks: { contractIds: [spec.contractId], minOutsPositive: true, slippageBps: p.slippageBps },
-      intent: { quote, feePayTinybar: p.feePayTinybar },
+      intent: { quote, feePayTinybar: p.feePayTinybar, ...(p.pool !== undefined ? { pool: p.pool } : {}) },
     };
   }
 }
@@ -424,18 +513,18 @@ class V2ExitTool extends LiquidityOsWriteTool {
   override method = LIQUIDITYOS_TOOLS.V2_EXIT;
   override name = 'SaucerSwap V2 exit';
   override description =
-    'Exit a SaucerSwap V2 position: multicall[decreaseLiquidity, collect(USDC → us), collect(WHBAR → NPM), unwrapWHBAR(min, us)]. A decrease needs a minimum output > 0.';
+    'Exit a SaucerSwap V2 position (two-collect pattern): multicall[decreaseLiquidity, collect(USDC or SAUCE → us), collect(WHBAR → NPM), unwrapWHBAR(min, us)]. A decrease needs a minimum output > 0.';
   override parameters = v2ExitParameters;
   protected prepare(raw: unknown, _c: Context, _cl: Client, reasons: string[]) {
     const p = raw as z.infer<typeof v2ExitParameters>;
     const [liq, m0, m1] = [big(p.liquidity), big(p.amount0Min), big(p.amount1Min)];
-    const spec = v2ExitCall({ serial: p.serial, liquidity: liq, amount0Min: m0, amount1Min: m1, recipient: this.env.hotEvm, deadline: this.deadline(p.deadline, reasons) }, this.env.a);
+    const spec = v2ExitCall({ serial: p.serial, liquidity: liq, amount0Min: m0, amount1Min: m1, recipient: this.env.hotEvm, deadline: this.deadline(p.deadline, reasons) }, this.env.a, p.pool ?? 'v2:9');
     return {
       kind: 'v2_exit',
       venue: 'saucerswap-v2',
       contract: this.contract(spec),
       checks: { contractIds: [spec.contractId], minOutsPositive: liq === 0n || m0 > 0n || m1 > 0n, slippageBps: p.slippageBps },
-      intent: { serial: p.serial, liquidity: p.liquidity, min0: p.amount0Min, min1: p.amount1Min },
+      intent: { serial: p.serial, liquidity: p.liquidity, min0: p.amount0Min, min1: p.amount1Min, ...(p.pool !== undefined ? { pool: p.pool } : {}) },
     };
   }
 }
@@ -459,15 +548,15 @@ abstract class SwapExactInTool extends LiquidityOsWriteTool {
     const p = raw as z.infer<typeof swapExactInParameters>;
     const [amountIn, minOut] = [big(p.amountIn), big(p.minOut)];
     if (amountIn <= 0n) reasons.push('INVALID_INPUT: amountIn must be > 0');
-    const args = { direction: p.direction as SwapDir, amountIn, minOut, recipient: this.env.hotEvm, deadline: this.deadline(p.deadline, reasons) };
+    const dir = p.direction as SwapDir;
+    const args = { direction: dir, amountIn, minOut, recipient: this.env.hotEvm, deadline: this.deadline(p.deadline, reasons) };
     const spec = this.v === 'v2' ? v2SwapExactInCall(args, this.env.a) : v1SwapExactInCall(args, this.env.a);
-    const hbarIn = p.direction === 'hbar->usdc';
     return {
-      kind: `${this.v}_swap_${hbarIn ? 'hbar_usdc' : 'usdc_hbar'}`,
+      kind: swapKind(this.v, dir),
       venue: `saucerswap-${this.v}`,
       contract: this.contract(spec),
       checks: { contractIds: [spec.contractId], minOutsPositive: minOut > 0n, slippageBps: p.slippageBps },
-      intent: hbarIn ? { hbarTinybar: p.amountIn, minOut: p.minOut } : { usdc: p.amountIn, minOutTinybar: p.minOut },
+      intent: swapIntent(dir, p.amountIn, p.minOut),
     };
   }
 }
@@ -476,34 +565,41 @@ class V2SwapExactInTool extends SwapExactInTool {
   protected readonly v = 'v2' as const;
   override method = LIQUIDITYOS_TOOLS.V2_SWAP_EXACT_IN;
   override name = 'SaucerSwap V2 swap (exact input)';
-  override description = 'Swap HBAR↔USDC through the SaucerSwap V2 SwapRouter (exactInput + refundETH / unwrapWHBAR) with an explicit minOut > 0.';
+  override description = 'Swap HBAR↔USDC or HBAR↔SAUCE through the SaucerSwap V2 SwapRouter (single hop, exactInput + refundETH / unwrapWHBAR) with an explicit minOut > 0.';
 }
 
 class V1SwapExactInTool extends SwapExactInTool {
   protected readonly v = 'v1' as const;
   override method = LIQUIDITYOS_TOOLS.V1_SWAP_EXACT_IN;
   override name = 'SaucerSwap V1 swap (exact input)';
-  override description = 'Swap HBAR↔USDC through the SaucerSwap V1 RouterV3 (swapExactETHForTokens / swapExactTokensForETH) with an explicit minOut > 0.';
+  override description = 'Swap HBAR↔USDC or HBAR↔SAUCE through the SaucerSwap V1 RouterV3 (swapExactETHForTokens / swapExactTokensForETH) with an explicit minOut > 0.';
 }
 
 class V1AddLiquidityTool extends LiquidityOsWriteTool {
   override method = LIQUIDITYOS_TOOLS.V1_ADD_LIQUIDITY;
   override name = 'SaucerSwap V1 add liquidity';
-  override description = 'Add USDC/HBAR liquidity to the SaucerSwap V1 pair (addLiquidityETH). Both minimums must be > 0.';
+  override description =
+    "Add liquidity to a SaucerSwap V1 pair (addLiquidityETH): pair 'v1:160' USDC/HBAR (default; usdcAmount/minUsdc) or 'v1:156' SAUCE/HBAR (tokenAmount/minToken). Both minimums must be > 0.";
   override parameters = v1AddParameters;
   protected prepare(raw: unknown, _c: Context, _cl: Client, reasons: string[]) {
     const p = raw as z.infer<typeof v1AddParameters>;
-    const [usdc, minUsdc, minHbar, pay] = [big(p.usdcAmount), big(p.minUsdc), big(p.minHbar), big(p.hbarPayTinybar)];
-    if (usdc <= 0n || pay <= 0n) reasons.push('INVALID_INPUT: usdcAmount and hbarPayTinybar must be > 0');
-    if (minUsdc > usdc || minHbar > pay) reasons.push('INVALID_INPUT: a minimum exceeds the amount supplied');
-    const spec = v1AddCall({ usdc, minUsdc, minHbar, hbarPayTinybar: pay, recipient: this.env.hotEvm, deadline: this.deadline(p.deadline, reasons) }, this.env.a);
+    const pair = p.pair ?? 'v1:160';
+    const amountStr = p.tokenAmount ?? p.usdcAmount;
+    const minStr = p.minToken ?? p.minUsdc;
+    if (pair !== 'v1:160' && (p.usdcAmount !== undefined || p.minUsdc !== undefined)) reasons.push(`INVALID_INPUT: ${pair} takes tokenAmount / minToken, not usdcAmount / minUsdc`);
+    if ((p.tokenAmount !== undefined && p.usdcAmount !== undefined) || (p.minToken !== undefined && p.minUsdc !== undefined)) reasons.push('INVALID_INPUT: give the amount as usdcAmount or tokenAmount, not both');
+    if (amountStr === undefined || minStr === undefined) reasons.push('INVALID_INPUT: the token amount and its minimum are required');
+    const [amt, minTok, minHbar, pay] = [big(amountStr ?? '0'), big(minStr ?? '0'), big(p.minHbar), big(p.hbarPayTinybar)];
+    if (amt <= 0n || pay <= 0n) reasons.push('INVALID_INPUT: the token amount and hbarPayTinybar must be > 0');
+    if (minTok > amt || minHbar > pay) reasons.push('INVALID_INPUT: a minimum exceeds the amount supplied');
+    const spec = v1AddTokenCall(pair, { amountToken: amt, minToken: minTok, minHbar, hbarPayTinybar: pay, recipient: this.env.hotEvm, deadline: this.deadline(p.deadline, reasons) }, this.env.a);
     return {
       kind: 'v1_add',
       venue: 'saucerswap-v1',
       contract: this.contract(spec),
       // Stricter than the swap/decrease rule: a V1 add executes at the pair price, so both minimums guard it.
-      checks: { contractIds: [spec.contractId], minOutsPositive: minUsdc > 0n && minHbar > 0n, slippageBps: p.slippageBps },
-      intent: { usdc: p.usdcAmount, hbarPay: p.hbarPayTinybar, minUsdc: p.minUsdc, minHbar: p.minHbar },
+      checks: { contractIds: [spec.contractId], minOutsPositive: minTok > 0n && minHbar > 0n, slippageBps: p.slippageBps },
+      intent: v1AddIntent(pair, amountStr ?? '0', p.hbarPayTinybar, minStr ?? '0', p.minHbar),
     };
   }
 }
@@ -511,19 +607,25 @@ class V1AddLiquidityTool extends LiquidityOsWriteTool {
 class V1RemoveLiquidityTool extends LiquidityOsWriteTool {
   override method = LIQUIDITYOS_TOOLS.V1_REMOVE_LIQUIDITY;
   override name = 'SaucerSwap V1 remove liquidity';
-  override description = 'Remove USDC/HBAR liquidity from the SaucerSwap V1 pair (removeLiquidityETH; needs an LP-token allowance to the router). Both minimums must be > 0.';
+  override description =
+    "Remove liquidity from a SaucerSwap V1 pair (removeLiquidityETH; needs an LP-token allowance to the router): pair 'v1:160' USDC/HBAR (default) or 'v1:156' SAUCE/HBAR. Both minimums must be > 0.";
   override parameters = v1RemoveParameters;
   protected prepare(raw: unknown, _c: Context, _cl: Client, reasons: string[]) {
     const p = raw as z.infer<typeof v1RemoveParameters>;
-    const [lp, minUsdc, minHbar] = [big(p.lpAmount), big(p.minUsdc), big(p.minHbar)];
+    const pair = p.pair ?? 'v1:160';
+    const minStr = p.minToken ?? p.minUsdc;
+    if (pair !== 'v1:160' && p.minUsdc !== undefined) reasons.push(`INVALID_INPUT: ${pair} takes minToken, not minUsdc`);
+    if (p.minToken !== undefined && p.minUsdc !== undefined) reasons.push('INVALID_INPUT: give minUsdc or minToken, not both');
+    if (minStr === undefined) reasons.push('INVALID_INPUT: the token minimum is required');
+    const [lp, minTok, minHbar] = [big(p.lpAmount), big(minStr ?? '0'), big(p.minHbar)];
     if (lp <= 0n) reasons.push('INVALID_INPUT: lpAmount must be > 0');
-    const spec = v1RemoveCall({ lpAmount: lp, minUsdc, minHbar, recipient: this.env.hotEvm, deadline: this.deadline(p.deadline, reasons) }, this.env.a);
+    const spec = v1RemoveTokenCall(pair, { lpAmount: lp, minToken: minTok, minHbar, recipient: this.env.hotEvm, deadline: this.deadline(p.deadline, reasons) }, this.env.a);
     return {
       kind: 'v1_remove',
       venue: 'saucerswap-v1',
       contract: this.contract(spec),
-      checks: { contractIds: [spec.contractId], minOutsPositive: minUsdc > 0n && minHbar > 0n, slippageBps: p.slippageBps },
-      intent: { lpAmount: p.lpAmount, minUsdc: p.minUsdc, minHbar: p.minHbar },
+      checks: { contractIds: [spec.contractId], minOutsPositive: minTok > 0n && minHbar > 0n, slippageBps: p.slippageBps },
+      intent: v1RemoveIntent(pair, p.lpAmount, minStr ?? '0', p.minHbar),
     };
   }
 }
@@ -533,14 +635,15 @@ class HtsTokenAllowanceTool extends LiquidityOsWriteTool {
   override method = LIQUIDITYOS_TOOLS.HTS_TOKEN_ALLOWANCE;
   override name = 'HTS token allowance (bounded)';
   override description =
-    'Approve an exact, bounded HTS allowance from the hot account to an allowlisted SaucerSwap contract: USDC (NPM / routers), V1 LP (V1 router) or one V2 LP NFT serial (NPM). Never WHBAR, never unbounded.';
+    'Approve an exact, bounded HTS allowance from the hot account to an allowlisted SaucerSwap contract: USDC or SAUCE (NPM / routers), a V1 LP token (V1 router / MasterChef) or one V2 LP NFT serial (NPM). Never WHBAR, never unbounded.';
   override parameters = allowanceParameters;
 
   /** Spenders each approvable token may have. */
   private spendersFor(tokenId: string): { kind: 'fungible' | 'nft'; spenders: string[] } | null {
     const a = this.env.a;
     if (tokenId === a.usdcId) return { kind: 'fungible', spenders: [a.npmId, a.routerV2Id, a.routerV1Id] };
-    if (tokenId === a.v1LpToken) return { kind: 'fungible', spenders: [a.routerV1Id] };
+    if (tokenId === a.sauceId) return { kind: 'fungible', spenders: [a.npmId, a.routerV2Id, a.routerV1Id] };
+    if (tokenId === a.v1LpToken || tokenId === a.v1SauceLpToken) return { kind: 'fungible', spenders: [a.routerV1Id, a.masterChefId] };
     if (tokenId === a.v2LpNft) return { kind: 'nft', spenders: [a.npmId] };
     return null;
   }
@@ -550,7 +653,7 @@ class HtsTokenAllowanceTool extends LiquidityOsWriteTool {
     if (override !== undefined) return override;
     // USDC: bounded by the daily turnover cap (USD, USDC = $1, 6 dp) — PRD §6 "no unbounded approvals".
     if (tokenId === this.env.a.usdcId) return BigInt(Math.floor(this.env.policy.dailyTurnoverMaxUsd)) * 1_000_000n;
-    // V1 LP: sized to the position — at most the LP balance the hot account holds.
+    // SAUCE and V1 LP: sized to the position — at most the balance the hot account holds.
     if (this.env.tokenBalance) return this.env.tokenBalance(this.env.hotId, tokenId);
     const r = await mirrorService(context, client).getAccountTokenBalances(this.env.hotId, tokenId);
     const b = r.tokens.find((t) => t.token_id === tokenId)?.balance ?? 0;
@@ -585,6 +688,106 @@ class HtsTokenAllowanceTool extends LiquidityOsWriteTool {
       approval,
       checks: { contractIds: [p.spenderId], minOutsPositive: true, slippageBps: 0 },
       intent: isNft ? { serial: p.serial, tokenId: p.tokenId, spenderId: p.spenderId } : { tokenId: p.tokenId, spenderId: p.spenderId, amount: p.amount },
+    };
+  }
+}
+
+/** The testnet MasterChef farm pid of a V1 pair (null when the pair has no farm). */
+function farmPidOf(pair: 'v1:160' | 'v1:156'): number | null {
+  return v1Twin(pair).farm?.pid ?? null;
+}
+
+class FarmDepositTool extends LiquidityOsWriteTool {
+  override method = LIQUIDITYOS_TOOLS.FARM_DEPOSIT;
+  override name = 'SaucerSwap farm deposit';
+  override description = "Stake a V1 pair's LP tokens in its SaucerSwap MasterChef farm (deposit(pid, amount); payable = the MasterChef deposit fee, not refunded). Rewards accrue to the hot account.";
+  override parameters = farmDepositParameters;
+  protected prepare(raw: unknown, _c: Context, _cl: Client, reasons: string[]) {
+    const p = raw as z.infer<typeof farmDepositParameters>;
+    const pid = farmPidOf(p.pair);
+    if (pid === null) reasons.push(`NO_FARM: ${p.pair} has no MasterChef farm on testnet`);
+    const [amount, fee] = [big(p.amount), big(p.feePayTinybar)];
+    if (amount <= 0n) reasons.push('INVALID_INPUT: amount must be > 0');
+    if (fee <= 0n) reasons.push('INVALID_INPUT: feePayTinybar must be > 0 (the MasterChef charges a deposit fee)');
+    if (fee > this.env.maxFarmFeeTinybar) reasons.push(`FARM_FEE_CAP: ${fee} tinybar > ${this.env.maxFarmFeeTinybar}`);
+    const spec = farmDepositCall({ pid: pid ?? 0, amount, feeTinybar: fee }, this.env.a);
+    return {
+      kind: 'farm_deposit',
+      venue: 'saucerswap-farm',
+      contract: this.contract(spec),
+      checks: { contractIds: [spec.contractId], minOutsPositive: true, slippageBps: 0 },
+      intent: { pair: p.pair, pid, amount: p.amount, feeTinybar: p.feePayTinybar },
+    };
+  }
+}
+
+class FarmWithdrawTool extends LiquidityOsWriteTool {
+  override method = LIQUIDITYOS_TOOLS.FARM_WITHDRAW;
+  override name = 'SaucerSwap farm withdraw';
+  override description = "Withdraw a V1 pair's staked LP tokens from its SaucerSwap MasterChef farm (withdraw(pid, amount)); pending SAUCE rewards are paid to the hot account.";
+  override parameters = farmWithdrawParameters;
+  protected prepare(raw: unknown, _c: Context, _cl: Client, reasons: string[]) {
+    const p = raw as z.infer<typeof farmWithdrawParameters>;
+    const pid = farmPidOf(p.pair);
+    if (pid === null) reasons.push(`NO_FARM: ${p.pair} has no MasterChef farm on testnet`);
+    const amount = big(p.amount);
+    if (amount <= 0n) reasons.push('INVALID_INPUT: amount must be > 0');
+    const spec = farmWithdrawCall({ pid: pid ?? 0, amount }, this.env.a);
+    return {
+      kind: 'farm_withdraw',
+      venue: 'saucerswap-farm',
+      contract: this.contract(spec),
+      checks: { contractIds: [spec.contractId], minOutsPositive: true, slippageBps: 0 },
+      intent: { pair: p.pair, pid, amount: p.amount },
+    };
+  }
+}
+
+/** Tokens the hot account may associate (never WHBAR: HBAR is wrapped/unwrapped by the SaucerSwap contracts). */
+export function associableTokens(a: SaucerAddresses = TESTNET_SAUCER): string[] {
+  return [a.usdcId, a.sauceId, a.v2LpNft, a.v1LpToken, a.v1SauceLpToken];
+}
+
+class HtsAssociateTokenTool extends LiquidityOsWriteTool {
+  override method = LIQUIDITYOS_TOOLS.HTS_ASSOCIATE_TOKEN;
+  override name = 'HTS token association (hot account)';
+  override description = 'Associate LiquidityOS tokens (USDC, SAUCE, the V1 LP tokens, the V2 LP NFT) with the hot account (TokenAssociateTransaction). Only the hot account, never WHBAR.';
+  override parameters = associateParameters;
+  protected prepare(raw: unknown, _c: Context, _cl: Client, reasons: string[]) {
+    const p = raw as z.infer<typeof associateParameters>;
+    const accountId = this.hotAccount(p.accountId, reasons);
+    const allowed = new Set(associableTokens(this.env.a));
+    if (new Set(p.tokenIds).size !== p.tokenIds.length) reasons.push('INVALID_INPUT: duplicate token id');
+    for (const t of p.tokenIds) {
+      if (isForbidden(t) || t === this.env.a.whbarTokenId) reasons.push(`FORBIDDEN_TOKEN: ${t} (WHBAR) is never associated`);
+      else if (!allowed.has(t)) reasons.push(`TOKEN_NOT_ALLOWED: ${t} is not a LiquidityOS token`);
+    }
+    return {
+      kind: 'token_associate',
+      venue: 'hts',
+      associate: { accountId, tokenIds: [...p.tokenIds] },
+      checks: { contractIds: [], minOutsPositive: true, slippageBps: 0 },
+      intent: { accountId, tokenIds: [...p.tokenIds] },
+    };
+  }
+}
+
+class HederaStakeAccountTool extends LiquidityOsWriteTool {
+  override method = LIQUIDITYOS_TOOLS.HEDERA_STAKE_ACCOUNT;
+  override name = 'Hedera native staking (hot account)';
+  override description = 'Stake the hot account natively to a consensus node (AccountUpdateTransaction stakedNodeId only; HBAR is never locked). Only the hot account and a valid node id.';
+  override parameters = stakeParameters;
+  protected prepare(raw: unknown, _c: Context, _cl: Client, reasons: string[]) {
+    const p = raw as z.infer<typeof stakeParameters>;
+    const accountId = this.hotAccount(p.accountId, reasons);
+    if (!this.env.stakingNodeIds.includes(p.nodeId)) reasons.push(`STAKE_NODE_NOT_ALLOWED: node ${p.nodeId} not in [${this.env.stakingNodeIds.join(', ')}]`);
+    const declineReward = p.declineReward ?? false;
+    return {
+      kind: 'stake_account',
+      venue: 'hedera',
+      stake: { accountId, nodeId: p.nodeId, declineReward },
+      checks: { contractIds: [], minOutsPositive: true, slippageBps: 0 },
+      intent: { accountId, nodeId: p.nodeId, declineReward },
     };
   }
 }
@@ -758,6 +961,8 @@ function toolEnv(o: LiquidityOsPluginOptions): ToolEnv {
     a: { ...TESTNET_SAUCER, ...(o.addresses ?? {}) },
     now: o.now ?? Date.now,
     allowanceCaps: { ...(o.allowanceCaps ?? {}) },
+    stakingNodeIds: [...(o.stakingNodeIds ?? TESTNET_REGISTRY.stakingNodeIds)],
+    maxFarmFeeTinybar: o.maxFarmFeeTinybar ?? MAX_FARM_FEE_TINYBAR,
   };
   if (o.reader) env.reader = o.reader;
   if (o.tokenBalance) env.tokenBalance = o.tokenBalance;
@@ -776,6 +981,10 @@ export function createLiquidityOsTools(o: LiquidityOsPluginOptions): Tool[] {
     new V1RemoveLiquidityTool(env),
     new V1SwapExactInTool(env),
     new HtsTokenAllowanceTool(env),
+    new FarmDepositTool(env),
+    new FarmWithdrawTool(env),
+    new HtsAssociateTokenTool(env),
+    new HederaStakeAccountTool(env),
     new V2PositionsTool(env),
     new V2PoolStateTool(env),
   ];
@@ -786,7 +995,7 @@ export function liquidityOsPlugin(o: LiquidityOsPluginOptions): Plugin {
   return {
     name: PLUGIN_NAME,
     version: PLUGIN_VERSION,
-    description: 'LiquidityOS SaucerSwap V2/V1 liquidity operations (typed, policy-gated, persisted-intent execution)',
+    description: 'LiquidityOS SaucerSwap V2/V1 liquidity operations, MasterChef farms, HTS association and native staking (typed, policy-gated, persisted-intent execution)',
     tools: (_context: Context) => createLiquidityOsTools(o),
   };
 }

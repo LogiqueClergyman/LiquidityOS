@@ -69,6 +69,7 @@ export function toolCallFor(op: RailOp, decisionId?: string): { method: string; 
       return {
         method: LIQUIDITYOS_TOOLS.V2_MINT,
         args: {
+          ...(op.pool !== undefined ? { pool: op.pool } : {}),
           tickLower: a.tickLower,
           tickUpper: a.tickUpper,
           amount0Desired: str(a.amount0Desired),
@@ -87,7 +88,16 @@ export function toolCallFor(op: RailOp, decisionId?: string): { method: string; 
       const a = op.args;
       return {
         method: LIQUIDITYOS_TOOLS.V2_EXIT,
-        args: { serial: a.serial, liquidity: str(a.liquidity), amount0Min: str(a.amount0Min), amount1Min: str(a.amount1Min), slippageBps: op.slippageBps, deadline: sec(a.deadline), ...d },
+        args: {
+          ...(op.pool !== undefined ? { pool: op.pool } : {}),
+          serial: a.serial,
+          liquidity: str(a.liquidity),
+          amount0Min: str(a.amount0Min),
+          amount1Min: str(a.amount1Min),
+          slippageBps: op.slippageBps,
+          deadline: sec(a.deadline),
+          ...d,
+        },
       };
     }
     case 'v2_burn':
@@ -111,11 +121,30 @@ export function toolCallFor(op: RailOp, decisionId?: string): { method: string; 
       const a = op.args;
       return { method: LIQUIDITYOS_TOOLS.V1_REMOVE_LIQUIDITY, args: { lpAmount: str(a.lpAmount), minUsdc: str(a.minUsdc), minHbar: str(a.minHbar), slippageBps: op.slippageBps, deadline: sec(a.deadline), ...d } };
     }
+    case 'v1_add_token': {
+      const a = op.args;
+      return {
+        method: LIQUIDITYOS_TOOLS.V1_ADD_LIQUIDITY,
+        args: { pair: op.pair, tokenAmount: str(a.amountToken), minToken: str(a.minToken), minHbar: str(a.minHbar), hbarPayTinybar: str(a.hbarPayTinybar), slippageBps: op.slippageBps, deadline: sec(a.deadline), ...d },
+      };
+    }
+    case 'v1_remove_token': {
+      const a = op.args;
+      return { method: LIQUIDITYOS_TOOLS.V1_REMOVE_LIQUIDITY, args: { pair: op.pair, lpAmount: str(a.lpAmount), minToken: str(a.minToken), minHbar: str(a.minHbar), slippageBps: op.slippageBps, deadline: sec(a.deadline), ...d } };
+    }
+    case 'farm_deposit':
+      return { method: LIQUIDITYOS_TOOLS.FARM_DEPOSIT, args: { pair: op.pair, amount: str(op.args.amount), feePayTinybar: str(op.args.feeTinybar), ...d } };
+    case 'farm_withdraw':
+      return { method: LIQUIDITYOS_TOOLS.FARM_WITHDRAW, args: { pair: op.pair, amount: str(op.args.amount), ...d } };
+    case 'token_associate':
+      return { method: LIQUIDITYOS_TOOLS.HTS_ASSOCIATE_TOKEN, args: { tokenIds: [...op.tokenIds], accountId: op.accountId, ...d } };
+    case 'stake_account':
+      return { method: LIQUIDITYOS_TOOLS.HEDERA_STAKE_ACCOUNT, args: { nodeId: op.nodeId, declineReward: op.declineReward, accountId: op.accountId, ...d } };
   }
 }
 
 function recipientOf(op: RailOp): string | undefined {
-  return 'args' in op ? op.args.recipient : undefined;
+  return 'args' in op && 'recipient' in op.args ? op.args.recipient : undefined;
 }
 
 export class AgentKitRoute implements RailRoute {
@@ -126,11 +155,13 @@ export class AgentKitRoute implements RailRoute {
   readonly policy: LiquidityOsPolicy;
   readonly recorder: ActionRecorderHook;
   private readonly hotEvm: string;
+  private readonly hotId: string;
 
   constructor(o: AgentKitRouteOptions) {
     const addresses = { ...TESTNET_SAUCER, ...(o.addresses ?? {}) };
     this.client = o.exec.client;
     this.hotEvm = o.hotEvm;
+    this.hotId = o.hotId;
     this.policy = new LiquidityOsPolicy({ policy: o.policy, hotEvm: o.hotEvm, hotId: o.hotId, addresses, ...(o.isPaused ? { isPaused: o.isPaused } : {}) });
     this.recorder = new ActionRecorderHook(o.db ?? o.exec.db);
     const mirror = o.exec.mirror;
@@ -169,6 +200,9 @@ export class AgentKitRoute implements RailRoute {
     const rcpt = recipientOf(operation.op);
     if (rcpt !== undefined && rcpt.toLowerCase() !== this.hotEvm.toLowerCase()) {
       throw new Error(`AgentKitRoute: ${operation.kind} pays ${rcpt}, but the route's hot account is ${this.hotEvm}`);
+    }
+    if ('accountId' in operation.op && operation.op.accountId !== this.hotId) {
+      throw new Error(`AgentKitRoute: ${operation.kind} acts for ${operation.op.accountId}, but the route's hot account is ${this.hotId}`);
     }
     const { method, args } = toolCallFor(operation.op, decisionId);
     const result = (await this.call(method, args)) as { raw?: Partial<LiquidityOsRawResult> } | undefined;

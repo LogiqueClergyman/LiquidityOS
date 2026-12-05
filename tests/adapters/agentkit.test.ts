@@ -273,6 +273,11 @@ describe('plugin', () => {
     for (const m of QUERY_TOOL_METHODS) expect(by.get(m)?.toolType).toBe('query');
     expect([...by.keys()].sort()).toEqual(
       [
+        // earning mode (research/12 §9): MasterChef farms, HTS association, native staking
+        'hedera_stake_account',
+        'hts_associate_token',
+        'saucerswap_farm_deposit',
+        'saucerswap_farm_withdraw',
         'hts_token_allowance',
         'saucerswap_v1_add_liquidity',
         'saucerswap_v1_remove_liquidity',

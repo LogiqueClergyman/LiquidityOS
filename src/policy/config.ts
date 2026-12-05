@@ -24,6 +24,10 @@ export const DEFAULT_ALLOWLIST: readonly string[] = [
   TESTNET.saucer.v1.router, // RouterV3 0.0.19264
   TESTNET.saucer.v1.factory, // 0.0.9959
   TESTNET.saucer.v1.pair.id, // 0.0.2661044
+  // Earning mode (research/12 §9): the testnet MasterChef is called (farm deposit / withdraw) and approved as the
+  // V1 LP spender. The SAUCE twins are reached through the NPM / routers above (pools are never called directly).
+  // Verified on-chain 2026-12-05 (config/pools.testnet.json): sauce() = 0.0.1183558, 4 farms.
+  '0.0.1187175', // MasterChef (testnet)
 ];
 
 /** Maximum schedule expiry accepted by the network (62 days). */

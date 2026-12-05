@@ -34,13 +34,21 @@ import {
   v2MintCall,
   v2QuoteExactInData,
   v2SwapExactInCall,
+  swapIntent,
+  swapKind,
   type ContractCallSpec,
+  type FarmDepositArgs,
+  type FarmWithdrawArgs,
   type SwapDir,
   type SwapExactInArgs,
   type V1AddArgs,
+  type V1AddTokenArgs,
+  type V1PairRef,
   type V1RemoveArgs,
+  type V1RemoveTokenArgs,
   type V2ExitArgs,
   type V2MintArgs,
+  type V2PoolRef,
 } from './saucerswap-calls.ts';
 import { TESTNET } from '../config/constants.ts';
 
@@ -76,17 +84,27 @@ export const NETWORK_RAIL_READS: RailReads = {
   mintFeeTinybar: () => readMintFeeTinybar('testnet'),
 };
 
-/** A typed venue operation (tool-agnostic). bigint amounts are exact base units. */
+/**
+ * A typed venue operation (tool-agnostic). bigint amounts are exact base units.
+ * `pool` / `pair` select a registered testnet twin (default: the USDC/WHBAR pool-9 twin / pair-160 twin).
+ * Earning mode adds the SAUCE twins, the MasterChef farms, HTS token association and native staking.
+ */
 export type RailOp =
   | { op: 'approve'; tokenId: string; spenderId: string; amount: bigint }
   | { op: 'approve_nft'; tokenId: string; serial: number; spenderId: string }
-  | { op: 'v2_mint'; args: V2MintArgs; slippageBps: number; liquidity?: string }
-  | { op: 'v2_exit'; args: V2ExitArgs; slippageBps: number }
+  | { op: 'v2_mint'; args: V2MintArgs; slippageBps: number; liquidity?: string; pool?: V2PoolRef }
+  | { op: 'v2_exit'; args: V2ExitArgs; slippageBps: number; pool?: V2PoolRef }
   | { op: 'v2_burn'; serial: number }
   | { op: 'v2_swap'; args: SwapExactInArgs; slippageBps: number }
   | { op: 'v1_swap'; args: SwapExactInArgs; slippageBps: number }
   | { op: 'v1_add'; args: V1AddArgs; slippageBps: number }
-  | { op: 'v1_remove'; args: V1RemoveArgs; slippageBps: number };
+  | { op: 'v1_remove'; args: V1RemoveArgs; slippageBps: number }
+  | { op: 'v1_add_token'; pair: V1PairRef; args: V1AddTokenArgs; slippageBps: number }
+  | { op: 'v1_remove_token'; pair: V1PairRef; args: V1RemoveTokenArgs; slippageBps: number }
+  | { op: 'farm_deposit'; pair: V1PairRef; args: FarmDepositArgs }
+  | { op: 'farm_withdraw'; pair: V1PairRef; args: FarmWithdrawArgs }
+  | { op: 'token_associate'; accountId: string; tokenIds: string[] }
+  | { op: 'stake_account'; accountId: string; nodeId: number; declineReward: boolean };
 
 /** One write: the action-table identity (kind/venue/intent), the typed op, and its direct-path transaction. */
 export interface RailOperation {
@@ -271,12 +289,21 @@ export class SaucerSwapRail {
     return quoterIface.decodeFunctionResult('quoteExactInput', raw)[0] as bigint;
   }
 
-  private swapOperation(venue: 'v2' | 'v1', direction: SwapDir, amountIn: bigint, minOut: bigint, slippageBps: number): RailOperation {
+  /** A swap operation in any direction (USDC or SAUCE against HBAR); the caller handles the input-token allowance. */
+  swapOperation(venue: 'v2' | 'v1', direction: SwapDir, amountIn: bigint, minOut: bigint, slippageBps: number): RailOperation {
     const args: SwapExactInArgs = { direction, amountIn, minOut, recipient: this.hotEvm, deadline: deadlineAt() };
     const spec = venue === 'v2' ? v2SwapExactInCall(args) : v1SwapExactInCall(args);
-    const kind = `${venue}_swap_${direction === 'hbar->usdc' ? 'hbar_usdc' : 'usdc_hbar'}`;
-    const intent = direction === 'hbar->usdc' ? { hbarTinybar: amountIn, minOut } : { usdc: amountIn, minOutTinybar: minOut };
-    return { kind, venue: `saucerswap-${venue}`, intent, op: { op: venue === 'v2' ? 'v2_swap' : 'v1_swap', args, slippageBps }, build: () => this.contractTx(spec) };
+    return { kind: swapKind(venue, direction), venue: `saucerswap-${venue}`, intent: swapIntent(direction, amountIn, minOut), op: { op: venue === 'v2' ? 'v2_swap' : 'v1_swap', args, slippageBps }, build: () => this.contractTx(spec) };
+  }
+
+  /** Build the direct-path transaction of a contract call spec (used by the earning-mode rail). */
+  buildContractTx(spec: ContractCallSpec): Transaction {
+    return this.contractTx(spec);
+  }
+
+  /** Submit one operation (route or direct; persisted intent either way). Used by the earning-mode rail. */
+  submitOperation(operation: RailOperation, decisionId?: string): Promise<TxOutcome> {
+    return this.submit(operation, decisionId);
   }
 
   /** `slippageBps`: the slippage `minOut` was derived with (default 1%; policy-checked on the Agent Kit route). */

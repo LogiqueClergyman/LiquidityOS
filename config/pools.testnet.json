@@ -1,0 +1,99 @@
+{
+  "$comment": "Testnet twins of the four earning-mode mainnet pools (config/pools.mainnet.json) for the testnet rail (research/12 §9). Every id, evm address, token order, fee, tick spacing, feeProtocol, LP token and farm pid below was read on-chain (mirror node eth_call: pool token0/token1/fee/tickSpacing/slot0, V1 pair token0/token1/lpToken/factory, V2 factory getPool, V1 factory getPair, MasterChef poolInfo) and cross-checked with the SaucerSwap test REST API (/v2/pools/{id}, /pools/{id}, /farms) on 2026-12-05 by W5. Orientation: token0/token1 = on-chain order; base/quote = the MAINNET price orientation of the twin's pool family (P = quote per base: S = USDC per HBAR for HU, R = HBAR per SAUCE for SH). The pool-2 twin has token0 = WHBAR (mainnet pool 2 has token0 = SAUCE): orientation flipped. The testnet MasterChef is 0.0.1187175 (sauce() = 0.0.1183558, 4 pools, holds the staked LP); the 0.0.1179171 named in research/08 is a stale MasterChef (sauce() = 0.0.5257, poolLength 0). Farm deposits are payable: msg.value >= tinycentsToTinybars(depositFee()) (depositFee = 2.5e9 tinycent = $0.25, ~5.5 testnet HBAR; it is NOT refunded: it goes to rentPayer 0.0.9829). Never call or approve the WHBAR contract 0.0.15057 (the WHBAR token 0.0.15058 is used in paths and mint calls only).",
+  "network": "testnet",
+  "verifiedAt": "2026-12-05",
+  "tokens": {
+    "USDC": { "id": "0.0.5449", "evm": "0x0000000000000000000000000000000000001549", "symbol": "USDC", "asset": "USDC", "decimals": 6 },
+    "WHBAR": { "id": "0.0.15058", "evm": "0x0000000000000000000000000000000000003ad2", "symbol": "WHBAR", "asset": "HBAR", "decimals": 8 },
+    "SAUCE": { "id": "0.0.1183558", "evm": "0x0000000000000000000000000000000000120f46", "symbol": "SAUCE", "asset": "SAUCE", "decimals": 6 }
+  },
+  "whbarContractForbidden": "0.0.15057",
+  "contracts": {
+    "v2Factory": "0.0.1197038",
+    "positionManager": "0.0.1308184",
+    "lpNft": "0.0.1310436",
+    "swapRouter": "0.0.1414040",
+    "quoterV2": "0.0.1390002",
+    "v1Router": "0.0.19264",
+    "v1Factory": "0.0.9959"
+  },
+  "masterChef": {
+    "id": "0.0.1187175",
+    "evm": "0x0000000000000000000000000000000000121d67",
+    "depositFeeTinycent": 2500000000,
+    "rentPayer": "0.0.9829",
+    "saucePerSecondRaw": 4700000,
+    "hbarPerSecondRaw": 0
+  },
+  "stakingNodeIds": [0, 1, 2, 3, 4, 5, 6],
+  "twins": [
+    {
+      "mainnet": "v2:9",
+      "kind": "V2",
+      "restId": 91,
+      "contractId": "0.0.9283328",
+      "evm": "0x914b98992d7ed602d1f5d9084ece8160fc0e741a",
+      "label": "USDC/HBAR 0.30% (testnet twin of pool 9)",
+      "token0": "USDC",
+      "token1": "WHBAR",
+      "quote": "token0",
+      "feeTier": 3000,
+      "feeRate": 0.003,
+      "tickSpacing": 60,
+      "feeProtocol": 102,
+      "lpShare": 0.8333333333333334,
+      "flippedVsMainnet": false,
+      "farm": null
+    },
+    {
+      "mainnet": "v1:160",
+      "kind": "V1",
+      "restId": 3,
+      "contractId": "0.0.2661044",
+      "evm": "0x87664e55d9606657f049139ff654390a72657667",
+      "label": "USDC/HBAR V1 (testnet twin of pair 160)",
+      "token0": "USDC",
+      "token1": "WHBAR",
+      "quote": "token0",
+      "feeRate": 0.003,
+      "lpShare": 0.8333333333333334,
+      "lpToken": "0.0.2661045",
+      "flippedVsMainnet": false,
+      "farm": { "pid": 3, "allocPoint": 200 }
+    },
+    {
+      "mainnet": "v2:2",
+      "kind": "V2",
+      "restId": 1,
+      "contractId": "0.0.2661057",
+      "evm": "0x37814edc1ae88cf27c0c346648721fb04e7e0ae7",
+      "label": "HBAR/SAUCE 0.30% (testnet twin of pool 2; token0 = WHBAR)",
+      "token0": "WHBAR",
+      "token1": "SAUCE",
+      "quote": "token0",
+      "feeTier": 3000,
+      "feeRate": 0.003,
+      "tickSpacing": 60,
+      "feeProtocol": 102,
+      "lpShare": 0.8333333333333334,
+      "flippedVsMainnet": true,
+      "farm": null
+    },
+    {
+      "mainnet": "v1:156",
+      "kind": "V1",
+      "restId": 1,
+      "contractId": "0.0.2656382",
+      "evm": "0xfe7cc3ceb7b1128bfc3889184e2d5561bf74bfb3",
+      "label": "HBAR/SAUCE V1 (testnet twin of pair 156; token0 = WHBAR)",
+      "token0": "WHBAR",
+      "token1": "SAUCE",
+      "quote": "token0",
+      "feeRate": 0.003,
+      "lpShare": 0.8333333333333334,
+      "lpToken": "0.0.2656383",
+      "flippedVsMainnet": true,
+      "farm": { "pid": 0, "allocPoint": 100 }
+    }
+  ]
+}
