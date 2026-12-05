@@ -125,7 +125,7 @@ describe('runAgentReplay (engine decider, synthetic)', () => {
     expect(md).toMatch(/does not reach back to March/);
   });
 
-  it('AGENT_RESULTS.md §5: the engine and LLM runs of a week side by side; repeats and failed runs left out', () => {
+  it('AGENT_RESULTS.md §5: the engine and LLM runs of a week side by side; repeats as passes with consistency; failed runs left out', () => {
     const copy = (id: string, status: string, patch: (r: Record<string, unknown>) => void): void => {
       const j = JSON.parse((h.db.prepare("SELECT report_json FROM runs WHERE id = 'agent-engine-synth'").get() as { report_json: string }).report_json) as Record<string, unknown>;
       j.runId = id;
@@ -144,17 +144,25 @@ describe('runAgentReplay (engine decider, synthetic)', () => {
     copy('agent-dev-dev_week-probe-model', 'done', llm);
     copy('agent-dev-dev_week-probe-model-r1', 'done', llm);
     copy('agent-dev-dev_week-other-model', 'failed', llm);
+    copy('holdout2-agent-probe-model-wB', 'done', llm);
     const w = weekRuns(h.db, 'agent-engine-dev_week', 'agent-dev-dev_week-', '');
     expect(w.engine?.runId).toBe('agent-engine-dev_week');
-    expect(w.llm.map((r) => r.runId)).toEqual(['agent-dev-dev_week-probe-model']);
+    expect(w.llm.map((r) => [r.runId, r.pass])).toEqual([
+      ['agent-dev-dev_week-probe-model', 0],
+      ['agent-dev-dev_week-probe-model-r1', 1],
+    ]);
+    expect(weekRuns(h.db, 'x', 'holdout2-agent-', '-wA').llm).toEqual([]);
+    expect(weekRuns(h.db, 'x', 'holdout2-agent-', '-wB').llm.map((r) => r.runId)).toEqual(['holdout2-agent-probe-model-wB']);
     const md = agentResultsMarkdown({ db: h.db, kappaFile: '/nonexistent/kappa.json', generatedAt: 'test' });
     const sec = md.slice(md.indexOf('### DEV_WEEK'), md.indexOf('### HOLDOUT-2 week A'));
     expect(sec).toMatch(/\| \*\*engine-1\.1\*\* \(decider `engine`\) \|/);
-    expect(sec).toMatch(/\| \*\*LLM agent\*\* `probe-model` \|[^\n]*sessions, \$0\.00 LLM/);
+    expect(sec).toMatch(/\| \*\*LLM agent\*\* `probe-model` pass 1 \|[^\n]*sessions, LLM \$0\.00/);
+    expect(sec).toMatch(/\| \*\*LLM agent\*\* `probe-model` pass 2 \|/);
+    expect(sec).toMatch(/Consistency of `probe-model` over 2 passes of the same frozen configuration: excess vs hold [^\n]*decision flips 0/);
     expect(sec).toMatch(/\| hold \(initial tokens\) \|/);
     expect(sec).toMatch(/Run `agent-dev-dev_week-probe-model`/);
-    expect(sec).not.toMatch(/other-model|-r1/);
-    expect(md).toMatch(/\*\*Status:\*\* 2 completed LLM replay run/);
+    expect(sec).not.toMatch(/other-model/);
+    expect(md).toMatch(/\*\*Status:\*\* 3 completed LLM replay run/);
   });
 
   it('refuses to create the same run id twice; replace deletes every owned row first', async () => {

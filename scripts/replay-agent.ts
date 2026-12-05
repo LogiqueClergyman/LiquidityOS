@@ -20,7 +20,8 @@
  *   agent dev --window validate --sessions <n> [--model m] [--cap USD] [--daily-cap USD] [--no-parallel-param] --yes
  *       LLM agent (configured OpenAI-compatible / Anthropic provider) on the first ≈ n sessions of the window. Prints the
  *       estimated sessions and cost first; refuses without a configured key; needs --yes.
- *   agent holdout2 agent --holdout2 [--model m] [--cap USD] --yes      the final LLM run on HOLDOUT-2 (once per model)
+ *   agent holdout2 agent --holdout2 [--week A|B] [--repeat N] [--model m] [--cap USD] --yes
+ *       LLM run on HOLDOUT-2 (once per model and week); --repeat N = pass N of the same frozen configuration (noise floor)
  *   agent repeat --k 3 --window validate --sessions <n> [--model m] --yes
  *       Stability noise floor: the same dev configuration k times on the same sub-window; flip rate on the sessions
  *       whose snapshot hash appears in every repeat (the same session).
@@ -754,9 +755,13 @@ async function cmdH2Agent(flags: Flags, c: Ctx): Promise<number> {
     c.err(`refusing agent holdout2 agent: the code no longer matches the frozen configuration (${mism.join('; ')})`);
     return 2;
   }
-  const runId = `${H2_AGENT_RUN(plan.model)}${hw.suffix}`;
+  // --repeat N (≥ 1): another pass of the SAME frozen configuration on the same week (LLM noise floor / consistency);
+  // the configuration is never changed between passes, so repeats measure the model's run-to-run variation.
+  const repeat = Math.max(0, Math.floor(numFlag(flags, 'repeat', 0)));
+  const runId = `${H2_AGENT_RUN(plan.model)}${hw.suffix}${repeat ? `-r${repeat}` : ''}`;
   const baseKey = agentConfigKey(plan.fz, 'agent', plan.fz.appetite, plan.model);
-  const key = hw.week ? hashObject({ base: baseKey, week: hw.week }) : baseKey; // whole-window key unchanged
+  const weekKey = hw.week ? hashObject({ base: baseKey, week: hw.week }) : baseKey; // whole-window key unchanged
+  const key = repeat ? hashObject({ base: weekKey, repeat }) : weekKey;
   if (refusePrior(holdout2RunsOf(db, key, runId), flags, c, 'agent holdout2 agent')) return 2;
   const rep = await runAgentReplay({
     db,
@@ -768,9 +773,10 @@ async function cmdH2Agent(flags: Flags, c: Ctx): Promise<number> {
     minDataTs: HOLDOUT2_MIN_DATA_TS,
     allowHoldout2: true,
     runId,
+    repeat,
     replace: flags.has('force-rerun'),
     mode: 'replay-test',
-    label: `HOLDOUT-2${hw.week ? ` week ${hw.week}` : ''} · LLM agent ${plan.model} (frozen ${plan.fz.frozenAt})`,
+    label: `HOLDOUT-2${hw.week ? ` week ${hw.week}` : ''} · LLM agent ${plan.model} (frozen ${plan.fz.frozenAt})${repeat ? ` (repeat ${repeat})` : ''}`,
     params: plan.fz.earnParams,
     costs: plan.fz.costs,
     mandate: plan.fz.mandate,
@@ -778,7 +784,7 @@ async function cmdH2Agent(flags: Flags, c: Ctx): Promise<number> {
     maxSessionsPerDay: plan.fz.maxSessionsPerDay,
     triggers: plan.fz.triggers,
     log: c.out,
-    extra: { holdout2: true, configKey: key, frozenAt: plan.fz.frozenAt, week: hw.week },
+    extra: { holdout2: true, configKey: key, frozenAt: plan.fz.frozenAt, week: hw.week, repeat },
     ...(c.deps.runOverrides ?? {}),
   });
   printSummary(rep, c.out);

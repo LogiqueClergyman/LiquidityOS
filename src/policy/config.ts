@@ -82,6 +82,19 @@ export function policyConfig(overrides: PolicyConfigInput = {}): PolicyConfig {
 export const DEFAULT_POLICY: PolicyConfig = policyConfig();
 
 /**
+ * Snapshot-age limit of the LIVE agent mode (earn-1.1.0). Its snapshot holds 30 days of 5-minute and hourly series
+ * across four pools plus the liquidity window's swaps; building it from the live source takes 2–5 minutes before the
+ * gate runs, so the base limit (180 s, a one-pool snapshot) would block every decision. Price drift during the build
+ * stays bounded by the oracle check (Chainlink read at gate time vs the snapshot's pool price, ≤ maxOracleDivergenceBps)
+ * and the executor's fresh quotes with min-out slippage limits. Stored in the run's params; verify uses that value.
+ */
+export const AGENT_LIVE_MAX_SNAPSHOT_AGE_SEC = 600;
+
+export function agentLivePolicy(base: PolicyConfigInput = {}): PolicyConfig {
+  return policyConfig({ ...base, maxSnapshotAgeSec: AGENT_LIVE_MAX_SNAPSHOT_AGE_SEC });
+}
+
+/**
  * Limits in a flat numeric form (e.g. for the LLM payload's `policy.limits` and the UI).
  * Contains no ids or secrets.
  */

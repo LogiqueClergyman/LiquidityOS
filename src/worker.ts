@@ -73,7 +73,7 @@ import { defaultEarnParams, loadFrozenEarnParams, type FrozenEarnParams } from '
 import { defaultAgentParams, loadFrozenAgentParams, type FrozenAgentParams } from './live/frozen-agent.ts';
 import { previewAgentRequest } from './live/report.ts';
 import { agentProviderGuard, parseWorkerFlags, runModeFilter, type WorkerFlags } from './live/worker-flags.ts';
-import { DEFAULT_POLICY, policyLimits } from './policy/config.ts';
+import { agentLivePolicy, DEFAULT_POLICY, policyLimits } from './policy/config.ts';
 import { getState, openDb, type DB } from './store/db.ts';
 import { refreshScheduleRows } from './treasury/schedule.ts';
 import { PortfolioRail } from './venues/portfolio-rail.ts';
@@ -227,7 +227,8 @@ async function main(): Promise<number> {
     }
   }
   const appetite = flags.appetite ?? agentP?.appetite ?? 'balanced';
-  const policy = DEFAULT_POLICY;
+  // Agent mode: the snapshot-age limit is 600 s (a 30-day four-pool snapshot takes minutes to build; src/policy/config.ts).
+  const policy = agentP ? agentLivePolicy() : DEFAULT_POLICY;
   // Owner signing (src/config/owner-signing.ts): manual (default) or auto (testnet only: the worker holds the owner key).
   const ownerSigning = resolveOwnerSigning(e.OWNER_SIGNING, flags.ownerSigning, e.HEDERA_NETWORK);
   const ownerKey = ownerSigning === 'auto' && !flags.dryRun ? loadAutoOwnerKey(ownerEnv, e.OWNER_PUBLIC_KEY).ownerKey : undefined;

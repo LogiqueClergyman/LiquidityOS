@@ -160,7 +160,7 @@ function processLines(rep: AgentReplayReport): string[] {
     lines.push(
       `- Process: requests/session ${f2(p.requestsPerSession.mean)} (p95 ${f2(p.requestsPerSession.p95)}), tool calls/session ${f2(p.toolCallsPerSession.mean)} (p95 ${f2(p.toolCallsPerSession.p95)}); tools ${JSON.stringify(p.toolsByName)}; validation rejections ${JSON.stringify(p.validationRejectionsByCode)} (first attempt ${pc(p.firstAttemptRejectionRate)}); forced HOLDs ${JSON.stringify(p.forcedHoldReasons)}; nudges ${p.nudges}.`,
       `- Deviations from the engine choice: ${p.deviation.deviating} of ${p.sessions} sessions (${JSON.stringify(p.deviation.classes)}); realized value (chosen − engine choice, same path) day 7 $${f2(p.deviation.valueD7Usd)} (90% block-bootstrap CI over weeks ${p.deviation.valueD7Ci90 ? `[${f2(p.deviation.valueD7Ci90[0])}, ${f2(p.deviation.valueD7Ci90[1])}]` : '–'}), day 1 $${f2(p.deviation.valueD1Usd)}.`,
-      `- Cost: $${p.cost.usd.toFixed(4)} (${p.cost.perSessionUsd !== null ? `$${p.cost.perSessionUsd.toFixed(4)}/session` : '–'}), tokens in ${p.cost.inputTokens} / out ${p.cost.outputTokens} / cache read ${p.cost.cacheReadTokens} / write ${p.cost.cacheWriteTokens}, cache-hit share ${pc(p.cost.cacheHitShare)}; prompt ${rep.promptVersion?.slice(0, 12) ?? '–'}.`,
+      `- Cost: ${p.cost.usd === 0 && rep.provider === 'openai-compatible' ? costLabel(rep, 0) : `$${p.cost.usd.toFixed(4)} (${p.cost.perSessionUsd !== null ? `$${p.cost.perSessionUsd.toFixed(4)}/session` : '–'})`}, tokens in ${p.cost.inputTokens} / out ${p.cost.outputTokens} / cache read ${p.cost.cacheReadTokens} / write ${p.cost.cacheWriteTokens}, cache-hit share ${pc(p.cost.cacheHitShare)}; prompt ${rep.promptVersion?.slice(0, 12) ?? '–'}.`,
     );
   }
   return lines;
@@ -216,14 +216,62 @@ function coverageSection(db: DB): string[] {
 }
 
 /** One-week runs of a week window: the engine run (fixed id) and every LLM run on that week (id prefix), done only. */
-export function weekRuns(db: DB, engineRunId: string, llmPrefix: string, llmSuffix: string): { engine: AgentReplayReport | null; llm: AgentReplayReport[] } {
+/** Repeat index of a run id (`…-r<N>` after the week suffix; 0 = the first pass). */
+export function passOf(id: string, suffix: string): number | null {
+  const m = new RegExp(`${suffix.replace(/[-]/g, '\\-')}(?:-r(\\d+))?$`).exec(id);
+  return m ? (m[1] ? Number(m[1]) : 0) : null;
+}
+
+/**
+ * One-week runs of a week window: the engine run (fixed id) and every LLM run on that week (id prefix + week suffix,
+ * first pass and repeats `-r<N>`), done only, in pass order.
+ */
+export function weekRuns(db: DB, engineRunId: string, llmPrefix: string, llmSuffix: string): { engine: AgentReplayReport | null; llm: Array<AgentReplayReport & { pass: number }> } {
   const engine = readAgentReport(db, engineRunId);
-  const ids = (db.prepare("SELECT id FROM runs WHERE status = 'done' AND id LIKE ? ORDER BY created_at").all(`${llmPrefix}%${llmSuffix}`) as Array<{ id: string }>).map((r) => r.id);
-  const llm = ids
-    .filter((id) => id.startsWith(llmPrefix) && id.endsWith(llmSuffix) && !/-r\d+$/.test(id.slice(0, id.length - llmSuffix.length)))
-    .map((id) => readAgentReport(db, id))
-    .filter((r): r is AgentReplayReport => r !== null && r.decider === 'agent');
+  const ids = (db.prepare("SELECT id FROM runs WHERE status = 'done' AND id LIKE ? ORDER BY created_at").all(`${llmPrefix}%`) as Array<{ id: string }>).map((r) => r.id);
+  const llm: Array<AgentReplayReport & { pass: number }> = [];
+  for (const id of ids) {
+    if (!id.startsWith(llmPrefix)) continue;
+    const rest = id.slice(llmPrefix.length);
+    // the model slug must not itself contain the week suffix pattern: require suffix(+repeat) at the very end
+    const pass = llmSuffix ? passOf(rest, llmSuffix) : /-r(\d+)$/.exec(rest) ? Number(/-r(\d+)$/.exec(rest)![1]) : 0;
+    if (pass === null) continue;
+    if (llmSuffix === '' && /-w[AB](-r\d+)?$/.test(rest)) continue;
+    const r = readAgentReport(db, id);
+    if (r && r.decider === 'agent') llm.push({ ...r, pass });
+  }
+  llm.sort((a, b) => (a.model === b.model ? a.pass - b.pass : a.model < b.model ? -1 : 1));
   return { engine: engine && engine.decider === 'engine' ? engine : null, llm };
+}
+
+/** Cost text: unpriced OpenAI-compatible runs (e.g. NVIDIA build.nvidia.com trial credits) are labelled, not hidden. */
+export function costLabel(r: Pick<AgentReplayReport, 'provider' | 'model'>, usd: number): string {
+  if (usd === 0 && r.provider === 'openai-compatible') return /^nvidia\//.test(r.model) ? '$0 (NVIDIA trial credits)' : '$0 (unpriced: trial credits)';
+  return `$${usd.toFixed(2)}`;
+}
+
+/**
+ * Consistency of repeated passes of one configuration on one week: per pass excess vs hold, mean ± sd, and the flip
+ * rate on sessions whose snapshot hash appears in every pass (the same session seen again: same pot, same market).
+ */
+export function passConsistency(db: DB, runs: ReadonlyArray<AgentReplayReport>): { n: number; meanUsd: number | null; sdUsd: number | null; common: number; flips: number; flipRate: number | null } {
+  const ex = runs.map((r) => r.strategies[r.agentKey]?.excessVsHoldUsd).filter((x): x is number => typeof x === 'number' && Number.isFinite(x));
+  const meanUsd = ex.length ? ex.reduce((a, b) => a + b, 0) / ex.length : null;
+  const sdUsd = ex.length > 1 && meanUsd !== null ? Math.sqrt(ex.reduce((a, b) => a + (b - meanUsd) ** 2, 0) / (ex.length - 1)) : null;
+  const maps = runs.map((r) => {
+    const rows = db.prepare(`SELECT snapshot_hash AS h, chosen, action FROM cycles WHERE run_id = ? AND json_extract(decision_json, '$.kind') = 'session'`).all(r.runId) as Array<{ h: string; chosen: string; action: string }>;
+    return new Map(rows.map((x) => [x.h, x.action === 'EXECUTE' ? x.chosen : 'HOLD']));
+  });
+  let common = 0;
+  let flips = 0;
+  if (maps.length > 1) {
+    for (const [h, d] of maps[0]!) {
+      if (!maps.every((m) => m.has(h))) continue;
+      common += 1;
+      if (maps.some((m) => m.get(h) !== d)) flips += 1;
+    }
+  }
+  return { n: runs.length, meanUsd, sdUsd, common, flips, flipRate: common ? flips / common : null };
 }
 
 const WEEK_BASELINES = ['hold', 'farmer_p2_w1', 'unmanaged_w5', 'static_p2_w1'];
@@ -254,7 +302,7 @@ function weekSection(db: DB): string[] {
       const m = r.strategies[r.agentKey];
       if (!m) continue;
       const p = r.process;
-      rows.push(earnRow(`**LLM agent** \`${r.model}\``, m, farmer, `${p.executedSessions} switches, ${p.ruleFires} rule fires; ${p.sessions} sessions, $${p.cost.usd.toFixed(2)} LLM`, r.worstWeek[r.agentKey] ?? null));
+      rows.push(earnRow(`**LLM agent** \`${r.model}\`${r.pass ? ` pass ${r.pass + 1}` : llm.some((o) => o.model === r.model && o.pass > 0) ? ' pass 1' : ''}`, m, farmer, `${p.executedSessions} switches, ${p.ruleFires} rule fires; ${p.sessions} sessions, LLM ${costLabel(r, p.cost.usd)}`, r.worstWeek[r.agentKey] ?? null));
     }
     if (ref) {
       for (const b of WEEK_BASELINES) {
@@ -263,6 +311,15 @@ function weekSection(db: DB): string[] {
       }
     }
     out.push(...tableOf(rows, budgetPct), '');
+    for (const model of [...new Set(llm.map((r) => r.model))]) {
+      const passes = llm.filter((r) => r.model === model);
+      if (passes.length < 2) continue;
+      const c = passConsistency(db, passes);
+      const eng = engine?.strategies[engine.agentKey]?.excessVsHoldUsd ?? null;
+      out.push(
+        `- Consistency of \`${model}\` over ${c.n} passes of the same frozen configuration: excess vs hold ${sgn(c.meanUsd)} ± ${f2(c.sdUsd)} (mean ± sd)${eng !== null ? `, engine-1.1 ${sgn(eng)}` : ''}; identical sessions (same snapshot in every pass) ${c.common}, decision flips ${c.flips}${c.flipRate !== null ? ` (${pc(c.flipRate, 0)})` : ''}. Passes diverge after the first differing executed decision (the pot differs), so later sessions are not comparable one to one.`,
+      );
+    }
     for (const r of [...(engine ? [engine] : []), ...llm]) out.push(...processLines(r));
     out.push('');
   }
