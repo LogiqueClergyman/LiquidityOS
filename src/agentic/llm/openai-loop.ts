@@ -189,7 +189,8 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
   }
 
   buildBody(req: LoopRequest): Record<string, unknown> {
-    const body: Record<string, unknown> = { model: this.model, [this.opts.tokenParam ?? 'max_tokens']: req.maxTokens, tool_choice: 'auto' };
+    // stream:false explicitly: some OpenAI-compatible servers (NVIDIA NIM catalog schemas) default `stream` to true.
+    const body: Record<string, unknown> = { model: this.model, [this.opts.tokenParam ?? 'max_tokens']: req.maxTokens, tool_choice: 'auto', stream: false };
     if (this.opts.parallelToolCallsParam !== false) body.parallel_tool_calls = false;
     if (this.opts.reasoningEffort !== undefined) body.reasoning_effort = this.opts.reasoningEffort;
     for (const [k, v] of Object.entries(this.opts.extraBody ?? {})) body[k] = v;
@@ -205,7 +206,7 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
     return worstCaseCostUsd(this.model, Math.ceil(JSON.stringify(this.buildBody(req)).length / 3), req.maxTokens, this.opts.price);
   }
 
-  private async post(bodyText: string, timeoutMs: number, attempts: number): Promise<{ status: number; text: string; requestId: string | null; retryAfter: string | null }> {
+  private async post(bodyText: string, timeoutMs: number, attempts: number): Promise<{ status: number; text: string; requestId: string | null; retryAfter: string | null; asyncReqId: string | null }> {
     const headers: Record<string, string> = { 'content-type': 'application/json', accept: 'application/json', ...(this.opts.headers ?? {}) };
     if (this.opts.apiKey) headers.authorization = `Bearer ${this.opts.apiKey}`;
     let res: Response;
@@ -224,7 +225,7 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
       });
     }
     const text = await res.text();
-    return { status: res.status, text, requestId: res.headers.get('x-request-id'), retryAfter: res.headers.get('retry-after') };
+    return { status: res.status, text, requestId: res.headers.get('x-request-id'), retryAfter: res.headers.get('retry-after'), asyncReqId: res.headers.get('nvcf-reqid') };
   }
 
   async send(req: LoopRequest): Promise<LoopResponse> {
@@ -246,6 +247,17 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
           attempts -= 1; // a 429 is not an attempt against maxRetries (not billed, never processed)
           await sleep(rateLimitWaitMs(r.retryAfter, rateLimited));
           continue;
+        }
+        if (r.status === 202) {
+          // NVIDIA cloud functions answer 202 + NVCF-REQID when a request is queued past the gateway timeout; the result must
+          // be polled (not supported). Not retried: the queued request may still run and bill.
+          throw new LlmProviderError(`openai-compatible HTTP 202: request queued asynchronously${r.asyncReqId ? ` (NVCF-REQID ${r.asyncReqId})` : ''}; result polling is not supported`, {
+            kind: 'http',
+            status: 202,
+            retryable: false,
+            mayHaveBilled: true,
+            attempts,
+          });
         }
         if (r.status < 200 || r.status >= 300) {
           throw new LlmProviderError(`openai-compatible HTTP ${r.status}: ${r.text.slice(0, 300)}`, { kind: 'http', status: r.status, retryable: r.status >= 500, attempts });

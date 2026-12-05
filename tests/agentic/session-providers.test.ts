@@ -227,8 +227,8 @@ describe('OpenAI-compatible tool-loop provider (mocked fetch)', () => {
     expect(cap[0]?.url).toBe('https://example.invalid/api/v1/chat/completions');
     expect(cap[0]?.headers.authorization).toBe('Bearer sk-test');
     const b0 = JSON.parse(cap[0]?.body ?? '{}') as Record<string, unknown>;
-    expect(Object.keys(b0)).toEqual(['model', 'max_tokens', 'tool_choice', 'parallel_tool_calls', 'reasoning_effort', 'provider', 'tools', 'messages']);
-    expect(b0).toMatchObject({ tool_choice: 'auto', parallel_tool_calls: false, reasoning_effort: 'low', max_tokens: 4096 });
+    expect(Object.keys(b0)).toEqual(['model', 'max_tokens', 'tool_choice', 'stream', 'parallel_tool_calls', 'reasoning_effort', 'provider', 'tools', 'messages']);
+    expect(b0).toMatchObject({ tool_choice: 'auto', stream: false, parallel_tool_calls: false, reasoning_effort: 'low', max_tokens: 4096 });
     const tools = b0.tools as Array<{ type: string; function: { name: string; strict: boolean; parameters: unknown } }>;
     expect(tools.map((t) => [t.type, t.function.strict])).toEqual(Array.from({ length: 12 }, () => ['function', true]));
     expect((b0.messages as Array<{ role: string }>)[0]).toEqual({ role: 'system', content: SYSTEM_PROMPT });
@@ -283,6 +283,8 @@ describe('OpenAI-compatible tool-loop provider (mocked fetch)', () => {
     const p2 = new OpenAiLoopProvider({ baseURL: 'http://x', model: 'm', fetch: mockFetch([json(503, {}), json(200, oaiResponse({ content: 'hello' }, 'stop'))], cap2) });
     expect((await p2.send(req)).stopReason).toBe('end_turn');
     expect(cap2).toHaveLength(2);
+    const p202 = new OpenAiLoopProvider({ baseURL: 'http://x', model: 'm', fetch: mockFetch([json(202, {}, { 'nvcf-reqid': 'req-123' }), json(200, oaiResponse({ content: 'late' }, 'stop'))], []) });
+    await expect(p202.send(req)).rejects.toMatchObject({ kind: 'http', status: 202, retryable: false, mayHaveBilled: true, message: expect.stringContaining('NVCF-REQID req-123') });
     const p3 = new OpenAiLoopProvider({ baseURL: 'http://x', model: 'm', fetch: mockFetch([json(200, oaiResponse({ content: 'par' }, 'length'))], []) });
     expect((await runSession({ snap: makeSnapshot(), provider: p3, impls: fakeImpls() })).outcome.end).toBe('HOLD_TRUNCATED');
   });
@@ -326,7 +328,7 @@ describe('createLoopProvider (env → provider, no secrets echoed)', () => {
     const o = createLoopProvider(env, { envKnobs: knobs }) as OpenAiLoopProvider;
     expect(o.settings()).toMatchObject({ reasoning_effort: 'not sent', parallel_tool_calls: 'not sent', strict: false, tokenParam: 'max_completion_tokens', rateLimitRetries: 2 });
     const body = o.buildBody({ system: 's', tools: [{ name: 'a', description: 'd', inputSchema: { type: 'object' }, strict: true }], messages: [], maxTokens: 10, staticCacheTtl: '5m' });
-    expect(Object.keys(body)).toEqual(['model', 'max_completion_tokens', 'tool_choice', 'tools', 'messages']);
+    expect(Object.keys(body)).toEqual(['model', 'max_completion_tokens', 'tool_choice', 'stream', 'tools', 'messages']);
     const explicit = createLoopProvider(env, { envKnobs: knobs, reasoningEffort: 'high', parallelToolCallsParam: true }) as OpenAiLoopProvider;
     expect(explicit.settings()).toMatchObject({ reasoning_effort: 'high', parallel_tool_calls: false });
   });
