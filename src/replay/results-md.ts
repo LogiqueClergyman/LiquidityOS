@@ -213,7 +213,9 @@ export function resultsMarkdown(i: ResultsInput): string {
     );
     const s = t.feeCalibration.scan;
     L.push(
-      `- **Fee calibration (TUNE):** the engine's fee model for an always-in-range ±5% $2,000 position (realized 5-minute candle volume × 0.15% × 0.75 LP share × ℓ/(L_active+ℓ) with the liquidity profile known at each hour's start) predicted ${usd(s.modeledUsd)} over ${s.hours} hours; the per-swap fees the ledger credits to the same ℓ were ${usd(s.realizedUsd)} → ratio **${f2(s.ratio, 3)}** (weekly ${s.weekly.map((w) => f2(w.ratio, 2)).join(', ')}). Volumes agree (swap input / candle volume = ${f2(s.volumeRatio, 4)}), so the gap is in the liquidity-share term (median-per-bucket profile vs the active liquidity at each swap). Decision: ${t.feeCalibration.decision.reason}.`,
+      s.horizonSec
+        ? `- **Fee calibration (TUNE):** at each of ${s.hours} TUNE hours a ±5% $2,000 range centred on the price was held for the ${f2(s.horizonSec / 3600, 0)} h engine horizon; the engine's fee formula on the realized path (5-minute candle volume × 0.15% × 0.75 LP share × ℓ/(L+ℓ) on in-range candle closes, with the liquidity input known at the decision hour) predicted ${usd(s.modeledUsd)}, the per-swap fees the ledger credits to the same positions were ${usd(s.realizedUsd)} → ratio **${f2(s.ratio, 3)}** (weekly ${s.weekly.map((w) => f2(w.ratio, 2)).join(', ')}; overlapping horizons). Volume and price path are the realized ones on both sides (swap input / candle volume = ${f2(s.volumeRatio, 4)}), so the ratio measures only the fee-rate model (liquidity share, in-range rule). Decision: ${t.feeCalibration.decision.reason}.`
+        : `- **Fee calibration (TUNE):** the engine's fee model for an always-in-range ±5% $2,000 position (realized 5-minute candle volume × 0.15% × 0.75 LP share × ℓ/(L_active+ℓ) with the liquidity profile known at each hour's start) predicted ${usd(s.modeledUsd)} over ${s.hours} hours; the per-swap fees the ledger credits to the same ℓ were ${usd(s.realizedUsd)} → ratio **${f2(s.ratio, 3)}** (weekly ${s.weekly.map((w) => f2(w.ratio, 2)).join(', ')}). Volumes agree (swap input / candle volume = ${f2(s.volumeRatio, 4)}), so the gap is in the liquidity-share term (median-per-bucket profile vs the active liquidity at each swap). Decision: ${t.feeCalibration.decision.reason}.`,
     );
     L.push(
       '- *Disclosure:* the first draft of the decision rule required every TUNE week to be on the same side of 1; one week at 1.012 failed it although the pooled bias was −21%, so the rule was changed to a t-test on weekly log-ratios (|t| ≥ 2) before the grid ran. During development the same scan was also printed once for the TEST window (ratio ≈ 0.82); it was not used for the decision, which rests on TUNE alone.',
@@ -322,16 +324,19 @@ export function resultsMarkdown(i: ResultsInput): string {
       for (const b of c.exitCalibration) L.push(`| ${b.lo.toFixed(1)}–${b.hi.toFixed(1)} | ${b.count} | ${pct(b.meanForecast)} | ${pct(b.observedFreq)} |`);
     } else L.push('_No graded decisions._');
     L.push('');
-    const cf = (e as { candidateForecasts?: Record<string, { n: number; meanForecastUsd: number; meanRealizedUsd: number; meanErrorUsd: number; withinBandShare: number; belowP05Share: number; aboveP95Share: number; meanPercentile: number | null }> }).candidateForecasts;
+    const cf = (e as { candidateForecasts?: Record<string, { n: number; meanForecastUsd: number; meanRealizedUsd: number; meanErrorUsd: number; withinBandShare: number; belowP05Share: number; aboveP95Share: number; meanPercentile: number | null; feesRealizedOverForecast?: number | null }> }).candidateForecasts;
     if (cf && Object.keys(cf).length) {
       L.push('Forecast quality of every candidate the engine evaluated (chosen or not), against its realized relative PnL on the same next 24 h (USD vs holding the decision-time tokens; 100% deploy variants and the idle options):');
       L.push('');
-      L.push('| Candidate | Decisions | Mean forecast | Mean realized | Inside p05–p95 | Below p05 | Above p95 | Mean forecast percentile |');
-      L.push('|---|---:|---:|---:|---:|---:|---:|---:|');
+      const withFees = Object.values(cf).some((x) => x.feesRealizedOverForecast !== undefined && x.feesRealizedOverForecast !== null);
+      L.push(`| Candidate | Decisions | Mean forecast | Mean realized | Inside p05–p95 | Below p05 | Above p95 | Mean forecast percentile |${withFees ? ' Fees realized / forecast |' : ''}`);
+      L.push(`|---|---:|---:|---:|---:|---:|---:|---:|${withFees ? '---:|' : ''}`);
       for (const [id, x] of Object.entries(cf)) {
         if (!(/_F100$/.test(id) || id === 'HOLD' || id === 'RESERVE')) continue;
-        L.push(`| ${id} | ${x.n} | ${sUsd(x.meanForecastUsd)} | ${sUsd(x.meanRealizedUsd)} | ${pct(x.withinBandShare)} | ${pct(x.belowP05Share)} | ${pct(x.aboveP95Share)} | ${pct(x.meanPercentile)} |`);
+        const fr = x.feesRealizedOverForecast;
+        L.push(`| ${id} | ${x.n} | ${sUsd(x.meanForecastUsd)} | ${sUsd(x.meanRealizedUsd)} | ${pct(x.withinBandShare)} | ${pct(x.belowP05Share)} | ${pct(x.aboveP95Share)} | ${pct(x.meanPercentile)} |${withFees ? ` ${fr === null || fr === undefined ? 'n/a' : f2(fr, 3)} |` : ''}`);
       }
+      if (withFees) L.push('', 'Fees realized / forecast is pooled over every evaluation of the candidate (chosen or not), so it measures the fee model without the winner\'s curse of the chosen-candidate ratio above.');
       L.push('');
       const ranges = Object.entries(cf).filter(([id]) => /^V2_W[\d.]+_F100$/.test(id)).map(([, x]) => x);
       if (ranges.length) {

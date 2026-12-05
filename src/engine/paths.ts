@@ -4,6 +4,12 @@
  * A. Filtered historical simulation (default): demean the 5-minute log returns, rescale them so their
  *    standard deviation equals `sigmaPerStep`, and draw circular blocks of `blockLen` consecutive
  *    (return, volume, v1 volume) triples, so the |r|–volume coupling and short-range autocorrelation survive.
+ *    The volumes are rescaled by the SAME factor s = sigmaPerStep / σ_sample as the returns ("filtered"
+ *    volumes, volume ∝ σ): rescaling only the returns would pair, e.g., the volumes of a sell-off still in
+ *    the 7-day sample with the calmer moves of the current σ target (s < 1), and overstate fees relative to
+ *    the price risk exactly when the engine is most tempted to deploy. On TUNE the realized next-24 h volume
+ *    was 0.70× the 7-day mean in the lowest s quintile (s < 0.9) and 0.96× after the rescale
+ *    (scripts/diag-vol-calib.ts). Set `scaleVolumes: false` for the old behaviour.
  *    A constant log drift is added so that S is a martingale under the bootstrap measure
  *    (E[exp(block sum)] = 1 per block), matching the zero-drift GBM baseline.
  * B. Zero-drift GBM in S (log step −σ²/2 + σZ, antithetic pairs): fallback when fewer than
@@ -29,6 +35,8 @@ export interface PathInput {
   rng: Rng;
   /** Add the drift that makes S a martingale (default true). */
   martingale?: boolean;
+  /** FHS: rescale the bootstrapped volumes by sigmaPerStep / σ_sample like the returns (default true). */
+  scaleVolumes?: boolean;
 }
 
 export interface PathSet {
@@ -40,6 +48,8 @@ export interface PathSet {
   method: 'fhs' | 'gbm';
   /** Constant log drift added per step (FHS) or −σ²/2 (GBM). */
   driftPerStep: number;
+  /** Factor applied to the bootstrapped volumes (FHS: sigmaPerStep / σ_sample, or 1; GBM: 1). */
+  volumeScale?: number;
 }
 
 function assertInt(v: number, name: string, min: number): void {
@@ -179,10 +189,12 @@ export function generatePaths(input: PathInput): PathSet {
     const S = gbmPaths(S0, sigmaPerStep, steps, paths, rng);
     const vol = new Float64Array(paths * steps).fill(meanVolume(input.volumes5mUsd));
     const v1vol = new Float64Array(paths * steps).fill(meanVolume(input.v1Volumes5mUsd));
-    return { S, vol, v1vol, steps, paths, method: 'gbm', driftPerStep: -0.5 * sigmaPerStep * sigmaPerStep };
+    return { S, vol, v1vol, steps, paths, method: 'gbm', driftPerStep: -0.5 * sigmaPerStep * sigmaPerStep, volumeScale: 1 };
   }
 
   const scale = sigmaPerStep / sd;
+  // Filtered volumes (see the module doc). A zero σ target keeps the volumes unscaled.
+  const volScale = (input.scaleVolumes ?? true) && scale > 0 ? scale : 1;
   const r = new Float64Array(n);
   for (let k = 0; k < n; k++) r[k] = (dm[k] as number) * scale;
 
@@ -214,11 +226,11 @@ export function generatePaths(input: PathInput): PathSet {
       for (let k = 0; k < blockLen && t < steps; k++, t++) {
         logS += (r[j] as number) + drift;
         S[base + t + 1] = S0 * Math.exp(logS);
-        vol[vb + t] = volA[j] as number;
-        v1vol[vb + t] = v1A[j] as number;
+        vol[vb + t] = (volA[j] as number) * volScale;
+        v1vol[vb + t] = (v1A[j] as number) * volScale;
         j = j + 1 === n ? 0 : j + 1;
       }
     }
   }
-  return { S, vol, v1vol, steps, paths, method: 'fhs', driftPerStep: drift };
+  return { S, vol, v1vol, steps, paths, method: 'fhs', driftPerStep: drift, volumeScale: volScale };
 }

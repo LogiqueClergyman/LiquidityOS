@@ -8,6 +8,7 @@ import {
   priceFromSwap,
   realizedOutcome,
   sForTick,
+  swapInputUsd,
   tickForS,
   v2TickRange,
   type RealizedMarket,
@@ -17,6 +18,14 @@ import { emptyBook, sqrtPriceX96ForS, swapAt } from './fixtures.ts';
 
 const V2 = { Sa: 0.045, Sb: 0.049, L: 100_000 };
 const book = (over: Partial<BookState> = {}): BookState => emptyBook({ v2: { ...V2 }, ...over });
+
+describe('swapInputUsd', () => {
+  it('values the input leg: USDC in at face value, WHBAR in at the post-swap price', () => {
+    expect(swapInputUsd(swapAt(0.047, 1234.5))).toBeCloseTo(1234.5, 6);
+    expect(swapInputUsd(swapAt(0.047, -800))).toBeCloseTo(800, 4);
+    expect(swapInputUsd({ amount0: '0', amount1: '0', sqrtPriceX96: sqrtPriceX96ForS(0.047) })).toBe(0);
+  });
+});
 
 describe('ticks and prices', () => {
   it('tickForS / sForTick invert each other; S falls as the tick rises', () => {

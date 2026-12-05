@@ -283,6 +283,13 @@ export interface CandidateForecastStats {
   belowP05Share: number;
   aboveP95Share: number;
   meanPercentile: number | null;
+  /**
+   * Σ realized fees / Σ forecast fees (expectedFeesUsd) of this candidate over the decisions where both are
+   * known and the forecast is > 0 — every evaluation, chosen or not, so no selection bias (null if none:
+   * grades written before perCandidateFees existed, or no fee forecast).
+   */
+  feesRealizedOverForecast: number | null;
+  nFees: number;
 }
 
 /**
@@ -292,15 +299,21 @@ export interface CandidateForecastStats {
  */
 export function candidateForecasts(db: DB, runId: string, minN = 20): Record<string, CandidateForecastStats> {
   const rows = db.prepare('SELECT g.json, c.evaluation_json FROM grades g JOIN cycles c ON c.id = g.cycle_id WHERE g.run_id = ?').all(runId) as Array<{ json: string; evaluation_json: string }>;
-  const acc = new Map<string, { n: number; f: number; r: number; within: number; below: number; above: number; pct: number; nPct: number }>();
+  const acc = new Map<string, { n: number; f: number; r: number; within: number; below: number; above: number; pct: number; nPct: number; ff: number; fr: number; nF: number }>();
   for (const row of rows) {
     const g = JSON.parse(row.json) as DecisionGrade;
     const ev = JSON.parse(row.evaluation_json) as Evaluation;
     for (const sc of ev.scores) {
       const r = g.perCandidate[sc.candidateId];
       if (r === undefined || !sc.feasible || !Number.isFinite(sc.meanRelPnlUsd) || !Number.isFinite(sc.p05) || !Number.isFinite(sc.p95)) continue;
-      const a = acc.get(sc.candidateId) ?? { n: 0, f: 0, r: 0, within: 0, below: 0, above: 0, pct: 0, nPct: 0 };
+      const a = acc.get(sc.candidateId) ?? { n: 0, f: 0, r: 0, within: 0, below: 0, above: 0, pct: 0, nPct: 0, ff: 0, fr: 0, nF: 0 };
       a.n += 1;
+      const rf = g.perCandidateFees?.[sc.candidateId];
+      if (rf !== undefined && Number.isFinite(rf) && Number.isFinite(sc.expectedFeesUsd) && sc.expectedFeesUsd > 0) {
+        a.ff += sc.expectedFeesUsd;
+        a.fr += rf;
+        a.nF += 1;
+      }
       a.f += sc.meanRelPnlUsd;
       a.r += r;
       if (r < sc.p05) a.below += 1;
@@ -328,6 +341,8 @@ export function candidateForecasts(db: DB, runId: string, minN = 20): Record<str
       belowP05Share: a.below / a.n,
       aboveP95Share: a.above / a.n,
       meanPercentile: a.nPct ? a.pct / a.nPct : null,
+      feesRealizedOverForecast: a.ff > 0 ? a.fr / a.ff : null,
+      nFees: a.nF,
     };
   }
   return out;

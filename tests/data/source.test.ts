@@ -4,8 +4,16 @@ import {
   HistoricalDataSource,
   LookaheadError,
   StaleDataError,
+  EFFECTIVE_L_WINDOW_SEC,
+  MONEYNESS_EDGES,
   buildSeries,
   candleGrid,
+  effectiveLiquidity,
+  moneynessBinsAt,
+  moneynessLiquidity,
+  moneynessLiquidityFromDb,
+  moneynessProfile,
+  moneynessRefTimes,
   profileFromSwapObservations,
   sFromSqrtPriceX96,
   v1PoolLrawFromCandle,
@@ -48,12 +56,15 @@ function insertCandle(db: DB, pool: string, start: number, close: number, vol: n
 }
 
 let swapSeq = 0;
-function insertSwap(db: DB, ts: number, S: number, liquidity: number, tick = tickFromS(S)): void {
+/** A pool-9 swap; `usdcIn` > 0 → that much USDC in, < 0 → |usdcIn| USD of WHBAR in (default: 1 micro-USDC in). */
+function insertSwap(db: DB, ts: number, S: number, liquidity: number, tick = tickFromS(S), usdcIn = 1e-6): void {
   swapSeq += 1;
+  const a0 = usdcIn > 0 ? String(Math.round(usdcIn * 1e6)) : String(-Math.round(-usdcIn * 1e6));
+  const a1 = usdcIn > 0 ? String(-Math.round((usdcIn / S) * 1e8)) : String(Math.round((-usdcIn / S) * 1e8));
   db.prepare(
     `INSERT INTO swaps (pool, ts, block, tx_hash, log_index, amount0, amount1, sqrt_price_x96, liquidity, tick)
-     VALUES (?, ?, ?, ?, 0, '1', '-1', ?, ?, ?)`,
-  ).run(P9, ts, swapSeq, `0x${swapSeq.toString(16)}`, sqrtX96FromS(S), BigInt(Math.round(liquidity)).toString(), tick);
+     VALUES (?, ?, ?, ?, 0, ?, ?, ?, ?, ?)`,
+  ).run(P9, ts, swapSeq, `0x${swapSeq.toString(16)}`, a0, a1, sqrtX96FromS(S), BigInt(Math.round(liquidity)).toString(), tick);
 }
 
 /** L as a function of the tick bucket (a deterministic "profile"). */
@@ -263,7 +274,7 @@ describe('liquidity profile from swaps', () => {
     insertSwap(db, t1 - DAY - 1, tickToS(76_771), 1e18, 76_770); // older than 24h: excluded
     insertSwap(db, t1, tickToS(76_801), 1e19, 76_800); // at t: excluded
     insertSwap(db, t1 + 5, tickToS(76_801), 1e19, 76_800); // after t: excluded
-    const src = new HistoricalDataSource(db, { now: t1 + 10, minProfileObs: 10 });
+    const src = new HistoricalDataSource(db, { now: t1 + 10, minProfileObs: 10, liquidityModel: 'tick-buckets' });
     const p = src.profileAt(t1);
     if ('constantLraw' in p) throw new Error('expected a step profile');
     const order = [76_740, 76_710, 76_680, 76_650]; // tick descending = S ascending
@@ -276,10 +287,10 @@ describe('liquidity profile from swaps', () => {
     for (let i = 1; i < p.S.length; i += 1) expect(p.S[i]).toBeGreaterThan(p.S[i - 1] as number);
   });
 
-  it('falls back to a constant (median) when sparse, then to the latest swap / hourly state', () => {
+  it('tick-buckets: falls back to a constant (median) when sparse, then to the latest swap / hourly state', () => {
     const db = profileDb();
     [1e14, 3e14, 2e14].forEach((l, i) => insertSwap(db, t1 - 3600 * (i + 1), 0.0466, l, 76_700 + i * 40));
-    const src = new HistoricalDataSource(db, { now: t1 });
+    const src = new HistoricalDataSource(db, { now: t1, liquidityModel: 'tick-buckets' });
     expect(src.profileAt(t1)).toEqual({ constantLraw: 2e14 });
     // no swap in the last 24h, but one within 7 days → its L
     expect(src.profileAt(t1 + 2 * DAY)).toEqual({ constantLraw: 1e14 });
@@ -287,7 +298,130 @@ describe('liquidity profile from swaps', () => {
     db.prepare(
       `INSERT INTO pool_state_hourly (pool, ts, block, sqrt_price_x96, tick, liquidity, fee_growth0, fee_growth1) VALUES (?, ?, 1, '1', 1, ?, '0', '0')`,
     ).run(P9, T0 + 3600, '7000000000000');
-    expect(new HistoricalDataSource(db, { now: t1 }).profileAt(T0 + 7200)).toEqual({ constantLraw: 7e12 });
+    expect(new HistoricalDataSource(db, { now: t1, liquidityModel: 'tick-buckets' }).profileAt(T0 + 7200)).toEqual({ constantLraw: 7e12 });
+  });
+
+  it('effective: volume-weighted harmonic mean of the active L over the trailing 7 days, nothing at/after t', () => {
+    const db = profileDb();
+    // (USD in, L): Σv = 1000, Σ v/L = 100/1e14 + 300/2e14 + 600/4e14 → L_eff = 1000 / 4e-12 = 2.5e14
+    insertSwap(db, t1 - 6 * DAY, 0.0466, 1e14, undefined, 100);
+    insertSwap(db, t1 - 3 * DAY, 0.0470, 2e14, undefined, -300); // WHBAR in: valued at the swap price
+    insertSwap(db, t1 - 60, 0.0468, 4e14, undefined, 600);
+    insertSwap(db, t1 - EFFECTIVE_L_WINDOW_SEC - 1, 0.0466, 1e10, undefined, 1e6); // older than 7 days: excluded
+    insertSwap(db, t1, 0.0466, 1e10, undefined, 1e6); // at t: excluded
+    insertSwap(db, t1 + 5, 0.0466, 1e10, undefined, 1e6); // after t: excluded
+    insertSwap(db, t1 - 30, 0.0466, 0, undefined, 1e6); // zero liquidity: ignored (no division by 0)
+    const eff = { liquidityModel: 'effective' } as const;
+    const p = new HistoricalDataSource(db, { now: t1 + 10, ...eff }).profileAt(t1);
+    if (!('constantLraw' in p)) throw new Error('expected a constant');
+    expect(p.constantLraw / 2.5e14).toBeCloseTo(1, 6);
+    expect(EFFECTIVE_L_WINDOW_SEC).toBe(7 * DAY);
+    // a custom window
+    const p1 = new HistoricalDataSource(db, { now: t1 + 10, profileWindowSec: DAY, ...eff }).profileAt(t1);
+    expect(p1).toEqual({ constantLraw: 4e14 });
+    // no usable swap within the window → latest swap within 7 days, then the hourly state
+    expect(new HistoricalDataSource(db, { now: t1 + 10, profileWindowSec: 10, ...eff }).profileAt(t1 - 600)).toEqual({ constantLraw: 2e14 });
+  });
+
+  it('a transient liquidity cliff right before t barely moves the moneyness / effective estimates (the tick-bucket profile follows it)', () => {
+    // Regression for the TUNE fee-forecast bias: the dominant LP (L 4e14 → 1e14 without it) drops out of range
+    // for the last hour before t. The tick-bucket profile then shows 1e14 at the current price, a 4× fee share
+    // the engine deploys into; the LP re-centres within hours, so the share is never earned.
+    const db = profileDb();
+    const S0 = tickToS(76_650 + 15);
+    for (let ts = t1 - 7 * DAY + 600; ts < t1 - HOUR; ts += 600) insertSwap(db, ts, S0, 4e14, 76_650 + 15, 500);
+    const S1 = tickToS(76_710 + 15); // the price moved 0.6% and the LP has not followed yet
+    for (let ts = t1 - HOUR + 60; ts < t1; ts += 300) insertSwap(db, ts, S1, 1e14, 76_710 + 15, 500);
+    const tb = new HistoricalDataSource(db, { now: t1, liquidityModel: 'tick-buckets' }).profileAt(t1);
+    expect(liquidityAt(tb, S1)).toBe(1e14);
+    const eff = new HistoricalDataSource(db, { now: t1, liquidityModel: 'effective' }).profileAt(t1);
+    if (!('constantLraw' in eff)) throw new Error('expected a constant');
+    expect(eff.constantLraw).toBeGreaterThan(0.95 * 4e14);
+    expect(eff.constantLraw).toBeLessThan(4e14);
+    const mny = new HistoricalDataSource(db, { now: t1 }).profileAt(t1); // default model
+    if ('constantLraw' in mny) throw new Error('expected a step profile');
+    expect(liquidityAt(mny, S1)).toBeGreaterThan(0.95 * 4e14); // centred on the current price S1
+    expect(liquidityAt(mny, S1 * 1.004)).toBeGreaterThan(0.95 * 4e14);
+  });
+
+  it('moneyness (default): L by distance from the decision price over past 24 h horizons; same as the live DB helper', () => {
+    // 8 days at S0 with L 4e14, and every 12 h a 40-minute excursion to 1.05·S0 where only 1e14 is active
+    // (the dominant LP is left behind on large moves). Excursions never straddle a full hour, so every
+    // reference price is S0: bin 0 sees only 4e14, bin [3%, 5%) only 1e14.
+    const db = profileDb();
+    const S0 = 0.0466;
+    for (let ts = t1 - 8 * DAY + 30 - 77; ts < t1; ts += 300) {
+      const inHour = ((ts % HOUR) + HOUR) % HOUR;
+      const out = Math.floor(ts / HOUR) % 12 === 0 && inHour >= 600 && inHour < 3000;
+      insertSwap(db, ts, out ? S0 * 1.05 : S0, out ? 1e14 : 4e14, undefined, out ? 3000 : 500);
+    }
+    insertSwap(db, t1, S0, 1e10, undefined, 1e6); // at t: excluded
+    insertSwap(db, t1 + 60, S0, 1e10, undefined, 1e6); // after t: excluded
+    const src = new HistoricalDataSource(db, { now: t1 + 100 });
+    const p = src.profileAt(t1);
+    if ('constantLraw' in p) throw new Error('expected a step profile');
+    const St = src.priceAtSync(t1);
+    expect(St).toBeCloseTo(S0, 6);
+    expect(liquidityAt(p, St)).toBeCloseTo(4e14, -3);
+    expect(liquidityAt(p, St * 1.012)).toBeCloseTo(4e14, -3); // empty bins inside take the inner value
+    expect(liquidityAt(p, St * 1.05)).toBeCloseTo(1e14, -3);
+    expect(liquidityAt(p, St / 1.05)).toBeCloseTo(1e14, -3); // symmetric in |ln(S/St)|
+    expect(liquidityAt(p, St * 1.3)).toBeCloseTo(1e14, -3); // outer empty bins take the bin inside them
+    // the replay index and the live DB helper compute the same profile
+    const binL = moneynessLiquidityFromDb(db, t1);
+    expect(binL).toBeDefined();
+    const live = moneynessProfile(binL as number[], St);
+    expect(live.S).toHaveLength(p.S.length);
+    live.S.forEach((x, i) => expect(x).toBeCloseTo(p.S[i] as number, 15));
+    live.Lraw.forEach((x, i) => expect(x / (p.Lraw[i] as number)).toBeCloseTo(1, 9));
+    // the live helper refuses a cache that is behind or too short
+    expect(moneynessLiquidityFromDb(db, t1 + 7 * HOUR)).toBeUndefined();
+    expect(moneynessLiquidityFromDb(db, t1, { minRefTimes: 1000 })).toBeUndefined();
+  });
+
+  it('moneyness bins / liquidity / profile (pure)', () => {
+    const edges = MONEYNESS_EDGES;
+    expect(edges).toEqual([0, 0.005, 0.01, 0.02, 0.03, 0.05, 0.08, 0.12]);
+    // S_ref = 1 (last swap before τ = 100); swaps in [100, 100 + 24 h)
+    const series = { ts: [50, 100, 200, 300, 400, 100 + DAY], S: [1, 1.002, Math.exp(0.015), Math.exp(-0.2), 1, 1], vin: [9, 100, 200, 50, 0, 7], liq: [1, 2e14, 1e14, 5e13, 3e14, 1] };
+    const b = moneynessBinsAt(series, 100, DAY);
+    expect(b).not.toBeNull();
+    expect(Array.from(b!.v)).toEqual([100, 0, 200, 0, 0, 0, 0, 50]); // zero-volume swap and swaps outside [τ, τ+H) ignored
+    expect(b!.vl[0]).toBeCloseTo(100 / 2e14, 25);
+    expect(moneynessBinsAt(series, 10, DAY)).toBeNull(); // no price before τ
+    const L = moneynessLiquidity([b, null]);
+    expect(L).toHaveLength(8);
+    expect(L![0]).toBeCloseTo(2e14, 0);
+    expect(L![1]).toBeCloseTo(2e14, 0); // empty: inner neighbour
+    expect(L![2]).toBeCloseTo(1e14, 0);
+    expect(L![6]).toBeCloseTo(1e14, 0);
+    expect(L![7]).toBeCloseTo(5e13, 0);
+    expect(moneynessLiquidity([null])).toBeUndefined();
+    // leading empty bins take the innermost non-empty value
+    const only = { v: Float64Array.from([0, 0, 0, 10, 0, 0, 0, 0]), vl: Float64Array.from([0, 0, 0, 10 / 3e14, 0, 0, 0, 0]) };
+    expect(moneynessLiquidity([only])).toEqual(new Array(8).fill(3e14).map((x) => expect.closeTo(x, 0)));
+    expect(moneynessRefTimes(10 * DAY + 1800)).toEqual(Array.from({ length: 144 }, (_, i) => 3 * DAY + 3600 + i * 3600)); // τ ≥ t − 7 d, τ + 24 h ≤ t
+    // profile: each side of St gets the bin values outwards, flat beyond, S strictly ascending
+    const bins = [8, 7, 6, 5, 4, 3, 2, 1].map((x) => x * 1e14);
+    const p = moneynessProfile(bins, 0.05);
+    for (let i = 1; i < p.S.length; i++) expect(p.S[i]).toBeGreaterThan(p.S[i - 1] as number);
+    const mid = (k: number) => ((edges[k] as number) + ((edges[k + 1] as number) ?? (edges[k] as number) + 0.1)) / 2;
+    for (let k = 0; k < 8; k++) {
+      expect(liquidityAt(p, 0.05 * Math.exp(mid(k)))).toBe(bins[k]);
+      expect(liquidityAt(p, 0.05 * Math.exp(-mid(k)))).toBe(bins[k]);
+    }
+    expect(liquidityAt(p, 0.05)).toBe(bins[0]);
+    expect(liquidityAt(p, 1e-6)).toBe(bins[7]);
+    expect(liquidityAt(p, 10)).toBe(bins[7]);
+    expect(moneynessProfile(new Array(8).fill(5e14), 0.05)).toEqual({ S: [0.05 * Math.exp(-1.12)], Lraw: [5e14] }); // merged
+    expect(() => moneynessProfile([1, 2], 0.05)).toThrow();
+  });
+
+  it('effectiveLiquidity (pure): Σv / Σ(v/L), invalid samples ignored', () => {
+    expect(effectiveLiquidity([{ volumeUsd: 100, liquidity: 1e14 }, { volumeUsd: 300, liquidity: 3e14 }])).toBeCloseTo(400 / (100 / 1e14 + 300 / 3e14), 0);
+    expect(effectiveLiquidity([{ volumeUsd: 50, liquidity: 2e14 }, { volumeUsd: 0, liquidity: 1 }, { volumeUsd: 10, liquidity: 0 }, { volumeUsd: Number.NaN, liquidity: 1e14 }])).toBe(2e14);
+    expect(effectiveLiquidity([])).toBeUndefined();
+    expect(effectiveLiquidity([{ volumeUsd: 0, liquidity: 1e14 }])).toBeUndefined();
   });
 
   it('profileFromSwapObservations: < 2 buckets → constant', () => {

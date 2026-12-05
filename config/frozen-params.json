@@ -31,11 +31,15 @@
     "reserveFloorUsd": 0,
     "ewmaHalfLifeSteps": 288
   },
-  "feeCalibration": 0.794,
+  "feeCalibration": 1,
   "feeCalibrationDecision": {
-    "apply": true,
-    "value": 0.794,
-    "reason": "realized/modeled = 0.794 with a stable weekly bias (7 full weeks 0.706–1.012, t = -4.9): applied as feeCalibration = 0.794"
+    "apply": false,
+    "value": 1,
+    "reason": "realized/modeled = 0.974 is within ±10% of 1 (7 full weeks 0.922–1.089, t = -0.9): not applied",
+    "recomputedAt": "2026-12-05",
+    "scan": "TUNE only (2026-09-12 → 2026-11-04): a ±5% $2,000 range centred on S held for the 24 h engine horizon at each of 1249 TUNE hours; engine fee formula on the realized path (candle volume, in-range candle closes, liquidity input known at the hour) vs the per-swap fees the ledger credits (accrueSwapFees). Modeled $10,844, realized $10,558. ±2/10/20%: 0.984/0.968/0.944.",
+    "supersedes": "feeCalibration 0.794 (2026-12-05T00:43Z): measured with the old always-in-range hourly scan and the tick-bucket liquidity profile. The fee forecast was rebuilt (moneyness liquidity profile, volumes rescaled with σ, horizon-consistent scan); the horizon scan gives 0.614 for the old profile, 0.974 for the new one.",
+    "caveat": "λ, buffer floor and widths above were chosen on TUNE with the OLD fee model (fees over-forecast ~2.7× for the chosen candidates): re-run TUNE and TEST before relying on them."
   },
   "combo": {
     "index": 21,

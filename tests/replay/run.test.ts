@@ -92,6 +92,12 @@ describe('runReplay on a synthetic history', () => {
       expect(x.meanErrorUsd).toBeCloseTo(x.meanRealizedUsd - x.meanForecastUsd, 9);
     }
     expect(cf.RESERVE ?? cf.HOLD).toBeTruthy();
+    // selection-free fee check on every evaluated V2 range: Σ realized / Σ forecast over all its evaluations
+    const w = Object.entries(cf).find(([id]) => /^V2_W[\d.]+_F100$/.test(id))?.[1];
+    expect(w?.nFees).toBe(w?.n);
+    expect(w?.feesRealizedOverForecast).toBeGreaterThan(0);
+    expect(Number.isFinite(w?.feesRealizedOverForecast)).toBe(true);
+    expect(cf.RESERVE?.feesRealizedOverForecast ?? null).toBeNull();
     expect(rep.startPrice).toBeGreaterThan(0);
     expect(rep.endPrice).toBeGreaterThan(0);
   });

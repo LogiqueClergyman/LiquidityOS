@@ -16,11 +16,12 @@
 import Database from 'better-sqlite3';
 import { MAINNET, SWAP_TOPIC0 } from '../config/constants.ts';
 import type { MarketInputs } from '../engine/contract.ts';
+import { swapInputUsd } from '../engine/valuation.ts';
 import { migrate, type DB } from '../store/db.ts';
 import type { Candle, SwapEvent } from '../types.ts';
-import { POOL160, POOL9, decodeSwapLog, fetchCandles, loadCandles, loadSwaps } from './history.ts';
+import { POOL160, POOL9, decodeSwapLog, fetchCandles, fetchSwaps, loadCandles, loadSwaps } from './history.ts';
 import { mirrorFor, rawPriceFromSqrtX96, readChainlinkHbarUsd, readClPool, readCpPool, usdPerHbarFromRaw } from './readers.ts';
-import { readTickProfile, type LiquidityProfile, type TickProfile } from './tickProfile.ts';
+import { readTickProfile, type LiquidityProfile, type StepProfile, type TickProfile } from './tickProfile.ts';
 
 export const STEP_5M = 300;
 export const HOUR = 3600;
@@ -34,6 +35,8 @@ export const POOL160_FEE_RATE = 0.003;
 export const POOL160_LP_SHARE = 5 / 6;
 /** L_raw = L_human × 10^((6 + 8) / 2) for USDC(6)/WHBAR(8) pools. */
 export const RAW_L_SCALE = 1e7;
+/** Default trailing window of the swap-based liquidity estimates (= the 7-day return/volume window). */
+export const EFFECTIVE_L_WINDOW_SEC = 7 * DAY;
 const DEC0 = 6; // USDC
 const DEC1 = 8; // WHBAR
 
@@ -297,6 +300,198 @@ export function profileFromSwapObservations(obs: readonly LiquidityObservation[]
   return { S, Lraw };
 }
 
+/** One swap as a liquidity sample: input value (USD) and the active raw liquidity after it. */
+export interface LiquiditySample {
+  volumeUsd: number;
+  liquidity: number;
+}
+
+/**
+ * Pure: effective active liquidity a new in-range position competes with — the volume-weighted harmonic
+ * mean of the active liquidity at each swap,
+ *   L_eff = Σ v_i / Σ (v_i / L_i),   so that   Σ v_i · ℓ/L_i = (Σ v_i) · ℓ/L_eff   (ℓ ≪ L).
+ * This is the quantity the fee share needs (fees ∝ Σ v·ℓ/(L+ℓ)), estimated on the same trailing window
+ * the bootstrap draws its volumes from. Swaps with a non-positive or non-finite volume or liquidity are
+ * ignored. Returns undefined when nothing usable remains.
+ *
+ * Why not a tick profile (L as a function of S): on pool 9 the dominant LP keeps its range around the
+ * price. A static profile (from the tick bitmap or from past swap observations) shows a liquidity "cliff"
+ * right after that LP falls out of range; the LP re-centres within hours, so the cliff is transient. On
+ * TUNE, the per-bucket median profile overstated the future share by 1/0.72 unconditionally and by ~3×
+ * for the ranges the engine actually chose (it deploys exactly where the profile looks thin). See
+ * scripts/diag-liq-share.ts and scripts/diag-graded-decomp.ts.
+ */
+export function effectiveLiquidity(samples: readonly LiquiditySample[]): number | undefined {
+  let v = 0;
+  let vl = 0;
+  for (const s of samples) {
+    if (!(s.volumeUsd > 0) || !(s.liquidity > 0) || !Number.isFinite(s.volumeUsd) || !Number.isFinite(s.liquidity)) continue;
+    v += s.volumeUsd;
+    vl += s.volumeUsd / s.liquidity;
+  }
+  return v > 0 && vl > 0 ? v / vl : undefined;
+}
+
+/** Time-sorted swap columns used by the liquidity estimators (post-swap price, input USD, post-swap raw L). */
+export interface SwapSeries {
+  ts: ArrayLike<number>;
+  S: ArrayLike<number>;
+  vin: ArrayLike<number>;
+  liq: ArrayLike<number>;
+}
+
+/**
+ * Distance bins (|ln(S / S_ref)|) of the moneyness liquidity profile: [0, 0.5%), [0.5%, 1%), [1%, 2%),
+ * [2%, 3%), [3%, 5%), [5%, 8%), [8%, 12%), ≥ 12%.
+ */
+export const MONEYNESS_EDGES: readonly number[] = Object.freeze([0, 0.005, 0.01, 0.02, 0.03, 0.05, 0.08, 0.12]);
+
+export interface MoneynessOptions {
+  /** Reference times τ are taken from [t − windowSec, t − horizonSec] (default 7 days). */
+  windowSec?: number;
+  /** Horizon after each τ whose swaps are binned (default 24 h = the engine horizon). */
+  horizonSec?: number;
+  /** Spacing of the reference times, aligned to multiples of it (default 3600). */
+  stepSec?: number;
+  edges?: readonly number[];
+}
+
+export interface MoneynessBins {
+  /** Σ input USD and Σ input USD / L per distance bin. */
+  v: Float64Array;
+  vl: Float64Array;
+}
+
+function binOf(d: number, edges: readonly number[]): number {
+  let b = 0;
+  while (b + 1 < edges.length && d >= (edges[b + 1] as number)) b += 1;
+  return b;
+}
+
+/**
+ * Pure: per-distance-bin sums for ONE reference time τ — S_ref = price of the last swap before τ, binned
+ * swaps = those in [τ, τ + horizonSec) with a positive input value and liquidity. null if there is no swap
+ * before τ.
+ */
+export function moneynessBinsAt(series: SwapSeries, tau: number, horizonSec: number, edges: readonly number[] = MONEYNESS_EDGES): MoneynessBins | null {
+  const i0 = lowerBound(series.ts, tau);
+  if (i0 === 0) return null;
+  const Sref = series.S[i0 - 1] as number;
+  if (!(Sref > 0)) return null;
+  const i1 = lowerBound(series.ts, tau + horizonSec);
+  const v = new Float64Array(edges.length);
+  const vl = new Float64Array(edges.length);
+  for (let i = i0; i < i1; i += 1) {
+    const x = series.vin[i] as number;
+    const L = series.liq[i] as number;
+    const S = series.S[i] as number;
+    if (!(x > 0) || !(L > 0) || !(S > 0) || !Number.isFinite(x) || !Number.isFinite(L)) continue;
+    const b = binOf(Math.abs(Math.log(S / Sref)), edges);
+    v[b] = (v[b] as number) + x;
+    vl[b] = (vl[b] as number) + x / L;
+  }
+  return { v, vl };
+}
+
+/** Reference times τ (multiples of stepSec) with t − windowSec ≤ τ and τ + horizonSec ≤ t. */
+export function moneynessRefTimes(t: number, opts: MoneynessOptions = {}): number[] {
+  const W = opts.windowSec ?? EFFECTIVE_L_WINDOW_SEC;
+  const H = opts.horizonSec ?? DAY;
+  const step = opts.stepSec ?? HOUR;
+  const out: number[] = [];
+  for (let tau = Math.ceil((t - W) / step) * step; tau + H <= t; tau += step) out.push(tau);
+  return out;
+}
+
+/**
+ * Pure: active liquidity as a function of the distance from the decision price ("sticky moneyness"),
+ * L_b = Σ v / Σ (v / L) over the swaps that fell in distance bin b during the 24 h after each reference
+ * time of the trailing window — i.e. the effective liquidity (see effectiveLiquidity) a range centred on
+ * the price met at that distance over the engine horizon. Empty bins take the value of the nearest bin
+ * inside them (the innermost non-empty bin for leading empties). undefined if every bin is empty.
+ *
+ * Why: on pool 9 the dominant LP keeps its range around the price, so liquidity is concentrated around
+ * wherever the price is (not at fixed S levels: the tick-bucket profile showed transient "cliffs" the engine
+ * deployed into), and large moves within the horizon find it left behind (thinner liquidity far from the
+ * start price). On TUNE the per-swap fee share realized over the engine horizon was 0.98/0.98/0.97/0.95 of
+ * this model for ±2/5/10/20% ranges, vs 0.80/0.87/0.94/0.97 for a constant L_eff and 0.65/0.61/0.64 for the
+ * tick-bucket profile (scripts/diag-fee-calibration.ts).
+ */
+export function moneynessLiquidity(binsList: ReadonlyArray<MoneynessBins | null>, nBins = MONEYNESS_EDGES.length): number[] | undefined {
+  const v = new Float64Array(nBins);
+  const vl = new Float64Array(nBins);
+  for (const b of binsList) {
+    if (!b) continue;
+    for (let k = 0; k < nBins; k += 1) {
+      v[k] = (v[k] as number) + (b.v[k] as number);
+      vl[k] = (vl[k] as number) + (b.vl[k] as number);
+    }
+  }
+  const raw: Array<number | undefined> = [];
+  for (let k = 0; k < nBins; k += 1) raw.push((v[k] as number) > 0 && (vl[k] as number) > 0 ? (v[k] as number) / (vl[k] as number) : undefined);
+  const first = raw.find((x) => x !== undefined);
+  if (first === undefined) return undefined;
+  const out: number[] = [];
+  for (let k = 0; k < nBins; k += 1) out.push(raw[k] ?? (k === 0 ? first : (out[k - 1] as number)));
+  return out;
+}
+
+/**
+ * Pure: the per-bin liquidity as a step profile in S around the decision price St, in the
+ * MarketInputs.liquidityProfile convention (S ascending, Lraw[i] on [S[i], S[i+1]), flat outside):
+ * S ∈ [St·e^{−edges[b+1]}, St·e^{−edges[b]}) and [St·e^{edges[b]}, St·e^{edges[b+1]}) get binL[b]. Equal
+ * neighbours are merged.
+ */
+export function moneynessProfile(binL: readonly number[], St: number, edges: readonly number[] = MONEYNESS_EDGES): StepProfile {
+  if (!(St > 0) || !Number.isFinite(St)) throw new Error(`moneynessProfile: St must be a positive price, got ${St}`);
+  const n = edges.length;
+  if (binL.length !== n) throw new Error(`moneynessProfile: need ${n} bin values, got ${binL.length}`);
+  const S: number[] = [];
+  const Lraw: number[] = [];
+  const push = (s: number, l: number) => {
+    if (Lraw.length > 0 && Lraw[Lraw.length - 1] === l) return;
+    S.push(s);
+    Lraw.push(l);
+  };
+  // below St, outermost first: the first entry's left edge is arbitrary (flat extension below S[0])
+  push(St * Math.exp(-(edges[n - 1] as number) - 1), binL[n - 1] as number);
+  for (let b = n - 2; b >= 0; b -= 1) push(St * Math.exp(-(edges[b + 1] as number)), binL[b] as number);
+  // at and above St
+  for (let b = 1; b < n; b += 1) push(St * Math.exp(edges[b] as number), binL[b] as number);
+  return { S, Lraw };
+}
+
+export interface MoneynessDbOptions {
+  windowSec?: number;
+  /** Fewer reference times with swap data than this → undefined (default 24 = one day of horizons). */
+  minRefTimes?: number;
+  /** Newest stored swap older than this before t → undefined (default 6 h: the cache is behind). */
+  maxGapSec?: number;
+}
+
+/**
+ * Per-bin moneyness liquidity at t from the pool-9 swaps stored in `db` (only swaps with ts < t are read),
+ * the same computation HistoricalDataSource.profileAt does on its in-memory index. undefined when the stored
+ * swaps do not cover the window (see MoneynessDbOptions); build the profile with moneynessProfile(binL, S).
+ */
+export function moneynessLiquidityFromDb(db: DB, t: number, opts: MoneynessDbOptions = {}): number[] | undefined {
+  const W = opts.windowSec ?? EFFECTIVE_L_WINDOW_SEC;
+  // one extra day so the oldest reference time has a price before it
+  const swaps = loadSwaps(db, t - W - DAY, t);
+  const last = swaps[swaps.length - 1];
+  if (!last || t - last.ts > (opts.maxGapSec ?? 6 * HOUR)) return undefined;
+  const series: SwapSeries = {
+    ts: swaps.map((x) => x.ts),
+    S: swaps.map((x) => sFromSqrtPriceX96(x.sqrtPriceX96)),
+    vin: swaps.map((x) => swapInputUsd(x)),
+    liq: swaps.map((x) => Number(x.liquidity)),
+  };
+  const bins = moneynessRefTimes(t, { windowSec: W }).map((tau) => moneynessBinsAt(series, tau, DAY));
+  const withData = bins.filter((b) => b !== null && b.v.some((x) => x > 0)).length;
+  if (withData < (opts.minRefTimes ?? 24)) return undefined;
+  return moneynessLiquidity(bins);
+}
+
 /**
  * Approximation: V1 (constant product) TVL = x·S + y = 2·L·√S at the pool's own price, with
  * S = 1/close (pool-160 candle). So L_human ≈ liquidityUsd / (2√S) and L_raw = L_human × 10^7.
@@ -324,12 +519,25 @@ function lastCandleAtOrBefore(candles: readonly Candle[], t: number): Candle | u
 
 // ───────────────────────────────────── historical source ─────────────────────────────────────
 
+/**
+ * How market(t).liquidityProfile is built from past swaps:
+ *   'moneyness'    (default) step profile around the decision price: L as a function of |ln(S/S_t)| from the
+ *                  24 h horizons of the trailing 7 days (moneynessLiquidity / moneynessProfile).
+ *   'effective'    constant L_eff = volume-weighted harmonic mean of the active liquidity over the trailing
+ *                  window (default 7 days); see effectiveLiquidity(). Diagnostics / comparisons.
+ *   'tick-buckets' the former step profile in absolute S: median observed L per tick-spacing bucket over 24 h
+ *                  (profileFromSwapObservations). Biased (transient cliffs); diagnostics / comparisons only.
+ */
+export type HistoricalLiquidityModel = 'moneyness' | 'effective' | 'tick-buckets';
+
 export interface HistoricalOptions extends SeriesOptions {
   /** Initial replay clock (unix s). Default: latest pool-9 candle end in the DB. */
   now?: number;
-  /** Swap window for the liquidity profile (default 24h). */
+  /** Liquidity model (default 'moneyness'). */
+  liquidityModel?: HistoricalLiquidityModel;
+  /** Swap window for the liquidity estimate (default 7 days for 'moneyness' / 'effective', 24 h for 'tick-buckets'). */
   profileWindowSec?: number;
-  /** Below this many swaps in the window → constant liquidity (default 20). */
+  /** 'tick-buckets' only: below this many swaps in the window → constant median (default 20). */
   minProfileObs?: number;
   tickSpacing?: number;
   feeCalibration?: number;
@@ -342,6 +550,8 @@ interface SwapColumns {
   S: number[];
   tick: number[];
   liq: number[];
+  /** USD value of each swap's input leg (swapInputUsd). */
+  vin: number[];
 }
 
 /** In-memory, time-sorted copy of the history (one load; all lookups are binary searches). */
@@ -360,21 +570,38 @@ class HistoryIndex {
     this.c160 = loadCandles(db, POOL160, 0, all);
     this.ends9 = this.c9.map((c) => c.endTs);
     this.ends160 = this.c160.map((c) => c.endTs);
-    const sw: SwapColumns = { ts: [], S: [], tick: [], liq: [] };
+    const ts: number[] = [];
+    const S: number[] = [];
+    const tickA: number[] = [];
+    const liqA: number[] = [];
+    const vin: number[] = [];
     const rows = db
-      .prepare('SELECT ts, sqrt_price_x96, liquidity, tick FROM swaps WHERE pool = ? ORDER BY ts, log_index')
+      .prepare('SELECT ts, sqrt_price_x96, liquidity, tick, amount0, amount1 FROM swaps WHERE pool = ? ORDER BY ts, log_index')
       .raw(true)
-      .iterate(POOL9) as IterableIterator<[number, string, string, number]>;
-    for (const [ts, sqrtP, liq, tick] of rows) {
-      sw.ts.push(Number(ts));
-      sw.S.push(sFromSqrtPriceX96(sqrtP));
-      sw.tick.push(Number(tick));
-      sw.liq.push(Number(liq));
+      .iterate(POOL9) as IterableIterator<[number, string, string, number, string, string]>;
+    for (const [t, sqrtP, liq, tick, a0, a1] of rows) {
+      ts.push(Number(t));
+      S.push(sFromSqrtPriceX96(sqrtP));
+      tickA.push(Number(tick));
+      liqA.push(Number(liq));
+      vin.push(swapInputUsd({ amount0: a0, amount1: a1, sqrtPriceX96: sqrtP }));
     }
-    this.sw = sw;
+    this.sw = { ts, S, tick: tickA, liq: liqA, vin };
     const hs = db.prepare('SELECT ts, liquidity FROM pool_state_hourly WHERE pool = ? ORDER BY ts').all(POOL9) as Array<{ ts: number; liquidity: string }>;
     this.hourlyTs = hs.map((h) => h.ts);
     this.hourlyLiq = hs.map((h) => Number(h.liquidity));
+  }
+
+  private readonly bins = new Map<number, MoneynessBins | null>();
+
+  /** Moneyness bins of reference time τ (24 h horizon, default edges), cached: they use only swaps < τ + 24 h. */
+  binsAt(tau: number): MoneynessBins | null {
+    let b = this.bins.get(tau);
+    if (b === undefined) {
+      b = moneynessBinsAt(this.sw, tau, DAY);
+      this.bins.set(tau, b);
+    }
+    return b;
   }
 
   /** Candles with endTs in (from, t] (for series building). */
@@ -467,16 +694,42 @@ export class HistoricalDataSource implements DataSource {
     throw new Error(`no pool-9 price before ${t}`);
   }
 
-  /** Liquidity profile from swaps in [t − window, t); sparse → constant; none → latest known L. */
+  /**
+   * Liquidity input from swaps before t (see HistoricalLiquidityModel): 'moneyness' → step profile around
+   * S(t) from the 24 h horizons of the reference hours in [t − window, t − 24 h] (falls back to 'effective'
+   * when none has data); 'effective' → constant volume-weighted harmonic mean of the active L over
+   * [t − window, t); 'tick-buckets' → step profile in S (fewer than minProfileObs swaps → constant median).
+   * Without usable swaps: the latest known L (swap within 7 days, then the hourly pool state).
+   */
   profileAt(t: number): LiquidityProfile {
     const ix = this.index();
-    const W = this.opts.profileWindowSec ?? DAY;
+    const model = this.opts.liquidityModel ?? 'moneyness';
+    const minObs = this.opts.minProfileObs ?? 20;
+    const W = this.opts.profileWindowSec ?? (model === 'tick-buckets' ? DAY : EFFECTIVE_L_WINDOW_SEC);
     const lo = lowerBound(ix.sw.ts, t - W);
     const hi = lowerBound(ix.sw.ts, t);
-    const obs: LiquidityObservation[] = [];
-    for (let k = lo; k < hi; k += 1) obs.push({ tick: ix.sw.tick[k] as number, liquidity: ix.sw.liq[k] as number });
-    const p = profileFromSwapObservations(obs, { tickSpacing: this.opts.tickSpacing ?? POOL9_TICK_SPACING, minObs: this.opts.minProfileObs ?? 20 });
-    if (p) return p;
+    if (model === 'moneyness') {
+      const binL = moneynessLiquidity(moneynessRefTimes(t, { windowSec: W }).map((tau) => ix.binsAt(tau)));
+      if (binL) return moneynessProfile(binL, this.priceAtSync(t));
+    }
+    if (model === 'moneyness' || model === 'effective') {
+      // = effectiveLiquidity() over the window, without allocating the samples
+      let v = 0;
+      let vl = 0;
+      for (let k = lo; k < hi; k += 1) {
+        const x = ix.sw.vin[k] as number;
+        const L = ix.sw.liq[k] as number;
+        if (!(x > 0) || !(L > 0) || !Number.isFinite(x) || !Number.isFinite(L)) continue;
+        v += x;
+        vl += x / L;
+      }
+      if (v > 0 && vl > 0) return { constantLraw: v / vl };
+    } else {
+      const obs: LiquidityObservation[] = [];
+      for (let k = lo; k < hi; k += 1) obs.push({ tick: ix.sw.tick[k] as number, liquidity: ix.sw.liq[k] as number });
+      const p = profileFromSwapObservations(obs, { tickSpacing: this.opts.tickSpacing ?? POOL9_TICK_SPACING, minObs });
+      if (p) return p;
+    }
     const last = hi - 1;
     if (last >= 0 && (ix.sw.ts[last] as number) >= t - 7 * DAY) return { constantLraw: ix.sw.liq[last] as number };
     const h = lowerBound(ix.hourlyTs, t) - 1; // hourly state with ts < t
@@ -521,6 +774,15 @@ export interface LiveOptions extends SeriesOptions {
   /** market(t) throws StaleDataError if the newest pool-9 candle ends earlier than this before t (default 900). */
   maxCandleAgeSec?: number;
   feeCalibration?: number;
+  /**
+   * Liquidity input. 'moneyness' (default when a DB is passed): the same swap-based profile the replay uses
+   * (moneynessLiquidityFromDb on the DB's pool-9 swaps, kept current by a background sync of whole UTC days);
+   * falls back to the tick bitmap while the stored swaps do not cover the last 7 days. 'tick-bitmap' (default
+   * with the private in-memory DB): the static tick profile, as before.
+   */
+  liquidityModel?: 'moneyness' | 'tick-bitmap';
+  /** Minimum seconds between background swap syncs (default 900). */
+  swapSyncMinIntervalSec?: number;
   log?: (msg: string) => void;
 }
 
@@ -529,7 +791,9 @@ export interface LiveDiagnostics {
   poolTick: number;
   poolLiquidity: number;
   oracleUpdatedAt?: number;
-  profileSource: 'tick-bitmap' | 'constant-active-L';
+  profileSource: 'moneyness-swaps' | 'tick-bitmap' | 'constant-active-L';
+  /** Moneyness liquidity per distance bin (MONEYNESS_EDGES), when profileSource is 'moneyness-swaps'. */
+  liquidityBins?: number[];
   profile?: Pick<TickProfile, 'initializedTicks' | 'calls' | 'durationMs' | 'SMin' | 'SMax' | 'block' | 'fetchedAt' | 'warnings'>;
   v1Source: 'reserves' | 'candle-tvl';
   v1PoolLrawFromCandle?: number;
@@ -552,15 +816,19 @@ function memoryDb(): DB {
 }
 
 /**
- * Live data source: mainnet pool 9 via the mirror node (S, active L, tick profile cached 1h),
- * Chainlink HBAR/USD (testnet aggregator) for oracleS, pool 160 reserves for the V1 liquidity, and
+ * Live data source: mainnet pool 9 via the mirror node (S, active L), the liquidity profile from the pool-9
+ * swaps cached in the DB (the replay's moneyness model; tick bitmap cached 1h as the fallback / without a
+ * DB), Chainlink HBAR/USD (testnet aggregator) for oracleS, pool 160 reserves for the V1 liquidity, and
  * 5-min candles from SaucerSwap REST cached in SQLite (the given DB, else a private in-memory DB).
  */
 export class LiveDataSource implements DataSource {
   private readonly db: DB;
+  private readonly liquidityModel: 'moneyness' | 'tick-bitmap';
   private profile?: { at: number; p: TickProfile };
   private profileInflight?: Promise<TickProfile>;
   private readonly lastSync = new Map<string, number>();
+  private swapSync?: Promise<void>;
+  private lastSwapSync?: number;
   lastDiagnostics?: LiveDiagnostics;
 
   constructor(
@@ -568,6 +836,29 @@ export class LiveDataSource implements DataSource {
     private readonly opts: LiveOptions = {},
   ) {
     this.db = db ?? memoryDb();
+    this.liquidityModel = opts.liquidityModel ?? (db ? 'moneyness' : 'tick-bitmap');
+  }
+
+  /**
+   * Start (at most every swapSyncMinIntervalSec, one at a time) a background fetch of the pool-9 Swap logs of
+   * the whole UTC days covering [t − 8 d, t] into the DB (complete days already fetched are skipped). Never
+   * awaited by market(): until the swaps cover the window the tick bitmap is used.
+   */
+  syncSwapsInBackground(t: number): void {
+    const minGap = this.opts.swapSyncMinIntervalSec ?? 900;
+    if (this.swapSync || (this.lastSwapSync !== undefined && t - this.lastSwapSync < minGap)) return;
+    this.lastSwapSync = t;
+    this.swapSync = fetchSwaps(this.db, t - EFFECTIVE_L_WINDOW_SEC - DAY, Math.ceil(t), 2, (m) => this.log(m))
+      .then(() => undefined)
+      .catch((e: unknown) => this.log(`swap sync failed: ${String(e)}`))
+      .finally(() => {
+        this.swapSync = undefined;
+      });
+  }
+
+  /** The background swap sync in flight, if any (tests, graceful shutdown). */
+  pendingSwapSync(): Promise<void> | undefined {
+    return this.swapSync;
   }
 
   now(): number {
@@ -622,6 +913,16 @@ export class LiveDataSource implements DataSource {
     if (t > now + 5) throw new LookaheadError('market', t, now);
     if (t < now - 300) throw new Error(`LiveDataSource.market(t) needs t ≈ now (t=${t}, now=${now}); use HistoricalDataSource for the past`);
     const warnings: string[] = [];
+    let binL: number[] | undefined;
+    if (this.liquidityModel === 'moneyness') {
+      this.syncSwapsInBackground(t);
+      try {
+        binL = moneynessLiquidityFromDb(this.db, t);
+      } catch (e) {
+        warnings.push(`moneyness liquidity failed: ${String(e)}`);
+      }
+      if (!binL) warnings.push('stored pool-9 swaps do not cover the last 7 days yet: tick-bitmap liquidity profile used');
+    }
     const [pool, oracle, cp, profile] = await Promise.all([
       readClPool('mainnet'),
       readChainlinkHbarUsd().catch((e: unknown) => {
@@ -632,10 +933,12 @@ export class LiveDataSource implements DataSource {
         warnings.push(`pool 160 reserves unavailable: ${String(e)}`);
         return undefined;
       }),
-      this.tickProfile().catch((e: unknown) => {
-        warnings.push(`tick profile unavailable: ${String(e)}`);
-        return this.profile?.p; // stale beats nothing
-      }),
+      binL
+        ? Promise.resolve(undefined)
+        : this.tickProfile().catch((e: unknown) => {
+            warnings.push(`tick profile unavailable: ${String(e)}`);
+            return this.profile?.p; // stale beats nothing
+          }),
       this.syncCandles(t).catch((e: unknown) => {
         warnings.push(`candle sync failed, using cached candles: ${String(e)}`);
       }),
@@ -652,7 +955,11 @@ export class LiveDataSource implements DataSource {
     else if (candleL !== undefined) poolLraw = candleL;
     else throw new Error('pool 160 liquidity unavailable (no reserves, no candle)');
 
-    const liquidityProfile: LiquidityProfile = profile ? { S: profile.S, Lraw: profile.Lraw } : { constantLraw: Number(pool.liquidity) };
+    const liquidityProfile: LiquidityProfile = binL
+      ? moneynessProfile(binL, pool.priceUsdPerHbar)
+      : profile
+        ? { S: profile.S, Lraw: profile.Lraw }
+        : { constantLraw: Number(pool.liquidity) };
     const out: MarketInputs = {
       ts: t,
       S: pool.priceUsdPerHbar,
@@ -671,8 +978,9 @@ export class LiveDataSource implements DataSource {
       poolTick: pool.tick,
       poolLiquidity: Number(pool.liquidity),
       ...(oracle ? { oracleUpdatedAt: oracle.updatedAt } : {}),
-      profileSource: profile ? 'tick-bitmap' : 'constant-active-L',
-      ...(profile
+      profileSource: binL ? 'moneyness-swaps' : profile ? 'tick-bitmap' : 'constant-active-L',
+      ...(binL ? { liquidityBins: binL } : {}),
+      ...(profile && !binL
         ? {
             profile: {
               initializedTicks: profile.initializedTicks,

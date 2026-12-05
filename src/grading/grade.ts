@@ -23,6 +23,12 @@ export interface GradeInput {
 export interface DecisionGrade {
   /** Realized relative PnL (USD vs hold tokens) of every feasible candidate. */
   perCandidate: Record<string, number>;
+  /**
+   * Fees (USD at S_end) every feasible candidate earned on the realized path: with the forecast
+   * `expectedFeesUsd` of the same candidates this gives a fee-forecast check WITHOUT selection (the chosen
+   * candidate's ratio also carries the winner's curse of picking high forecasts). Absent in older grades.
+   */
+  perCandidateFees?: Record<string, number>;
   chosenId: string;
   chosenRel: number;
   holdRel: number;
@@ -86,6 +92,7 @@ function forecastQuantiles(s: CandidateScore): { values: number[]; levels: reado
 export function gradeDecision(input: GradeInput): DecisionGrade {
   const { evaluation, chosenId, holdTokens, realized } = input;
   const perCandidate: Record<string, number> = {};
+  const perCandidateFees: Record<string, number> = {};
   const outcomes = new Map<string, ReturnType<typeof realizedOutcome>>();
   let bestId: string | null = null;
   let bestRel = -Infinity;
@@ -95,6 +102,7 @@ export function gradeDecision(input: GradeInput): DecisionGrade {
     const o = realizedOutcome(s.targetState, holdTokens, realized);
     outcomes.set(c.id, o);
     perCandidate[c.id] = o.rel;
+    perCandidateFees[c.id] = o.feesUsd;
     if (o.rel > bestRel) {
       bestRel = o.rel;
       bestId = c.id;
@@ -110,6 +118,7 @@ export function gradeDecision(input: GradeInput): DecisionGrade {
   const fq = forecastQuantiles(chosenScore);
   const grade: DecisionGrade = {
     perCandidate,
+    perCandidateFees,
     chosenId,
     chosenRel: chosen.rel,
     holdRel: hold.rel,

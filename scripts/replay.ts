@@ -202,7 +202,7 @@ async function cmdTune(flags: Map<string, string | true>, out: (s: string) => vo
 
   const scan = feeCalibrationScan(db, w.tune);
   const decision = decideFeeCalibration(scan);
-  out(`fee calibration on TUNE: modeled $${scan.modeledUsd.toFixed(2)} vs per-swap realized $${scan.realizedUsd.toFixed(2)} (always-in-range ±5% $2,000) → ${decision.reason}`);
+  out(`fee calibration on TUNE: modeled $${scan.modeledUsd.toFixed(2)} vs per-swap realized $${scan.realizedUsd.toFixed(2)} (±5% $2,000 centred range held ${(scan.horizonSec ?? 86_400) / 3600} h at each of ${scan.hours} hours) → ${decision.reason}`);
   out(`  volume check: swap input volume / candle volume = ${scan.volumeRatio.toFixed(4)}`);
   const feeCal = decision.value;
 

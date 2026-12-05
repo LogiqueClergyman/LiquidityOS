@@ -47,6 +47,18 @@ export function priceFromSwap(swap: Pick<SwapEvent, 'sqrtPriceX96'>): number {
   return PRICE_SCALE / pRaw;
 }
 
+/**
+ * USD value of a swap's input leg (the fee base): USDC in → amount0/1e6; WHBAR in → amount1/1e8 · S after
+ * the swap. 0 if neither amount is positive.
+ */
+export function swapInputUsd(swap: Pick<SwapEvent, 'amount0' | 'amount1' | 'sqrtPriceX96'>): number {
+  const a0 = Number(swap.amount0);
+  if (a0 > 0) return a0 / USDC_SCALE;
+  const a1 = Number(swap.amount1);
+  if (a1 > 0) return (a1 / WHBAR_SCALE) * priceFromSwap(swap);
+  return 0;
+}
+
 function num(v: string, what: string): number {
   const x = Number(v);
   if (!Number.isFinite(x)) throw new Error(`swap ${what} is not a number: ${v}`);

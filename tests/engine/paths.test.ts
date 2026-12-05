@@ -72,15 +72,40 @@ describe('generatePaths (filtered historical simulation)', () => {
     const ps = generatePaths({ S0: 1, returns5m: r, volumes5mUsd: vols, v1Volumes5mUsd: v1, sigmaPerStep: sigma, steps: 60, paths: 10, blockLen: 6, rng: makeRng(SEED) });
     const mu = r.reduce((a, b) => a + b, 0) / n;
     const sd = Math.sqrt(r.reduce((a, b) => a + (b - mu) ** 2, 0) / n);
+    const k = sigma / sd; // volumes are rescaled by the same factor as the returns
+    expect(ps.volumeScale).toBeCloseTo(k, 12);
+    const idx = (x: number) => Math.round(x / k) - 1;
     for (let p = 0; p < 10; p++) {
       for (let t = 0; t < 60; t++) {
-        const i = (ps.vol[p * 60 + t] as number) - 1;
+        const i = idx(ps.vol[p * 60 + t] as number);
         const step = Math.log((ps.S[p * 61 + t + 1] as number) / (ps.S[p * 61 + t] as number));
-        const expected = ((r[i] as number) - mu) * (sigma / sd) + ps.driftPerStep;
+        const expected = ((r[i] as number) - mu) * k + ps.driftPerStep;
         expect(step).toBeCloseTo(expected, 9);
-        expect(ps.v1vol[p * 60 + t]).toBe((i + 1) * 10);
-        if (t % 6 !== 0) expect(i).toBe(((ps.vol[p * 60 + t - 1] as number) - 1 + 1) % n);
+        expect(ps.vol[p * 60 + t]).toBeCloseTo((i + 1) * k, 9);
+        expect(ps.v1vol[p * 60 + t]).toBeCloseTo((i + 1) * 10 * k, 9);
+        if (t % 6 !== 0) expect(i).toBe((idx(ps.vol[p * 60 + t - 1] as number) + 1) % n);
       }
+    }
+  });
+
+  it('rescales the bootstrapped volumes by σ_target / σ_sample, like the returns (filtered volumes)', () => {
+    // Regression for the TUNE fee-forecast bias: a sell-off still in the 7-day sample (high volume, big moves)
+    // with a calmer σ target used to keep the sell-off volume while shrinking its moves → fees overstated vs risk.
+    const meanVol = volumes.reduce((a, b) => a + b, 0) / volumes.length;
+    const mu = returns.reduce((a, b) => a + b, 0) / returns.length;
+    const sd = Math.sqrt(returns.reduce((a, b) => a + (b - mu) ** 2, 0) / returns.length);
+    const mean = (xs: Float64Array) => xs.reduce((a, b) => a + b, 0) / xs.length;
+    for (const target of [0.5 * sd, 2 * sd]) {
+      const args = { S0, returns5m: returns, volumes5mUsd: volumes, v1Volumes5mUsd: volumes, sigmaPerStep: target, steps: 288, paths: 400, blockLen: 12 };
+      const ps = generatePaths({ ...args, rng: makeRng(SEED) });
+      expect(ps.volumeScale).toBeCloseTo(target / sd, 12);
+      expect(mean(ps.vol) / (meanVol * (target / sd))).toBeCloseTo(1, 1);
+      expect(mean(ps.v1vol) / mean(ps.vol)).toBeCloseTo(1, 12);
+      const raw = generatePaths({ ...args, scaleVolumes: false, rng: makeRng(SEED) });
+      expect(raw.volumeScale).toBe(1);
+      expect(Array.from(raw.S)).toEqual(Array.from(ps.S)); // same draws, only the volumes differ
+      expect(mean(raw.vol) / meanVol).toBeCloseTo(1, 1);
+      for (let i = 0; i < 50; i++) expect(ps.vol[i]).toBeCloseTo((raw.vol[i] as number) * (target / sd), 6);
     }
   });
 
@@ -98,6 +123,7 @@ describe('generatePaths (filtered historical simulation)', () => {
   it('falls back to zero-drift GBM with mean volumes when data is short', () => {
     const ps = generatePaths({ S0, returns5m: returns.slice(0, 47), volumes5mUsd: [100, 300, Number.NaN], v1Volumes5mUsd: [], sigmaPerStep, steps: 10, paths: 4, blockLen: 12, rng: makeRng(SEED) });
     expect(ps.method).toBe('gbm');
+    expect(ps.volumeScale).toBe(1);
     expect(Array.from(ps.vol)).toEqual(new Array(40).fill(200));
     expect(Array.from(ps.v1vol)).toEqual(new Array(40).fill(0));
     expect(sigmaPerStepForTarget(0.036, returns.slice(0, 47), 12)).toBeCloseTo(0.036 / Math.sqrt(288), 15);

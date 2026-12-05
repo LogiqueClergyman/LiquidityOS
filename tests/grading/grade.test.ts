@@ -69,6 +69,11 @@ describe('gradeDecision', () => {
     const feasible = evaluation.scores.filter((s) => s.feasible).map((s) => s.candidateId);
     expect(Object.keys(hold.perCandidate).sort()).toEqual([...feasible].sort());
     expect(hold.perCandidate.HOLD).toBe(hold.holdRel);
+    // realized fees of every feasible candidate (selection-free fee check): the chosen one's equals chosenFeesUsd
+    expect(Object.keys(hold.perCandidateFees ?? {}).sort()).toEqual([...feasible].sort());
+    expect(hold.perCandidateFees?.HOLD).toBe(hold.chosenFeesUsd);
+    expect(best.perCandidateFees?.V2_W2_F100).toBe(best.chosenFeesUsd);
+    expect(hold.perCandidateFees?.RESERVE ?? 0).toBe(0);
     const s = evaluation.scores.find((x) => x.candidateId === 'HOLD')!;
     expect(hold.forecastPExit).toBe(s.pExit);
     expect(hold.forecastPercentile).toBeCloseTo(percentileInQuantiles(hold.chosenRel, s.quantiles!), 12);

@@ -702,7 +702,8 @@ export class AgentLoop {
           policy,
           evaluation,
           anomalies,
-          recent: pickRecentDecisions(this.lastExecuted && !this.recent.includes(this.lastExecuted) ? [this.lastExecuted, ...this.recent] : this.recent),
+          // by timestamp, not object identity: after resume() lastExecuted and its copy in `recent` are different objects
+          recent: pickRecentDecisions(this.lastExecuted && !this.recent.some((r) => r.ts === this.lastExecuted?.ts) ? [this.lastExecuted, ...this.recent] : this.recent),
           anonymize: this.decider.anonymize,
         });
         const rec = await decide({

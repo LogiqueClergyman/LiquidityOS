@@ -14,7 +14,7 @@ import { makeRng } from './prng.ts';
 import { simulateTargets } from './simulate.ts';
 import { estimateSigma24h, sigmaSourcesRecord } from './vol.ts';
 
-export const ENGINE_VERSION = 'engine-1.0.0';
+export const ENGINE_VERSION = 'engine-1.1.0';
 
 export const DEFAULT_PARAMS: EngineParams = Object.freeze({
   horizonSteps: 288,
@@ -41,6 +41,8 @@ export interface EvaluateOptions {
   costs?: CostModel;
   /** USD per HBAR used to value gas / fees paid in HBAR (default market.S). */
   hbarUsd?: number;
+  /** Rescale bootstrapped volumes with the returns (paths.ts, default true; false = pre-fix behaviour, diagnostics only). */
+  scaleVolumes?: boolean;
 }
 
 export function defaultSeed(book: BookState, market: MarketInputs): string {
@@ -105,9 +107,10 @@ function validate(params: EngineParams, market: MarketInputs): void {
 }
 
 /** The shared path set for an evaluation (exposed for diagnostics and tests). */
-export function pathSetFor(market: MarketInputs, params: EngineParams, sigma24h: number, seedHex: string): PathSet {
+export function pathSetFor(market: MarketInputs, params: EngineParams, sigma24h: number, seedHex: string, opts: { scaleVolumes?: boolean } = {}): PathSet {
   const sigmaPerStep = sigmaPerStepForTarget(sigma24h, market.returns5m, params.blockLen);
   return generatePaths({
+    ...(opts.scaleVolumes === undefined ? {} : { scaleVolumes: opts.scaleVolumes }),
     S0: market.S,
     returns5m: market.returns5m,
     volumes5mUsd: market.volumes5mUsd,
@@ -132,7 +135,7 @@ export function evaluate(book: BookState, market: MarketInputs, params: EnginePa
   const hbarUsd = opts.hbarUsd ?? S;
 
   const sig = estimateSigma24h(market, params);
-  const pathSet = pathSetFor(market, params, sig.sigma24h, seed);
+  const pathSet = pathSetFor(market, params, sig.sigma24h, seed, opts.scaleVolumes === undefined ? {} : { scaleVolumes: opts.scaleVolumes });
 
   const candidates = buildCandidates(book, S, params);
   const targets: TargetResult[] = candidates.map((c) => targetStateFor(c, book, S, params, costs, hbarUsd));

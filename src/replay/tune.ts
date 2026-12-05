@@ -10,21 +10,22 @@
  * daily excess = Δ(NAV − hold) per UTC day — the engine's own risk-adjusted score at daily resolution.
  * Ties (|Δ| < 1e-9) are broken by the higher mean daily excess, then the lower turnover.
  *
- * Fee calibration (one scalar, PRD §5 "Calibrate one scalar…"): over every TUNE hour, the engine's fee
- * model for an always-in-range ±5% $2,000 position — Σ 5-min candle volume × fee × LP share ×
- * ℓ/(L_active(S_close)+ℓ) with the liquidity profile known at the hour start — is compared with the
- * per-swap fees the ledger would have credited to the same ℓ (`accrueSwapFees`, every swap counted).
- * ratio = Σ realized / Σ modeled. It is applied (HistoricalDataSource feeCalibration, TUNE grid and TEST)
- * only if it differs from 1 by ≥ 10% AND the weekly bias is stable (|t| ≥ 2 on weekly log-ratios); otherwise 1.
+ * Fee calibration (one scalar, PRD §5 "Calibrate one scalar…"): at every TUNE hour, a ±5% $2,000 range
+ * centred on S is held for the engine horizon (24 h); the engine's fee formula on the realized path
+ * (5-min candle volume × fee × LP share × ℓ/(L+ℓ) on in-range candle closes, with the liquidity input known
+ * at the decision hour) is compared with the per-swap fees the ledger credits to the same position
+ * (`accrueSwapFees`). ratio = Σ realized / Σ modeled (see feeCalibrationScan). It is applied
+ * (HistoricalDataSource feeCalibration, TUNE grid and TEST) only if it differs from 1 by ≥ 10% AND the
+ * weekly bias is stable (|t| ≥ 2 on weekly log-ratios); otherwise 1.
  */
 import { initialPosition } from '../book/ledger.ts';
 import { POOL9, loadCandles, loadSwaps } from '../data/history.ts';
-import { HistoricalDataSource, POOL9_FEE_RATE, POOL9_LP_SHARE, upperBound } from '../data/source.ts';
+import { HistoricalDataSource, POOL9_FEE_RATE, POOL9_LP_SHARE, lowerBound, upperBound, type HistoricalLiquidityModel } from '../data/source.ts';
 import { toRawL } from '../engine/clmm.ts';
 import type { EngineParams } from '../engine/contract.ts';
 import { DEFAULT_PARAMS } from '../engine/evaluate.ts';
 import { liquidityLookup } from '../engine/simulate.ts';
-import { accrueSwapFees, priceFromSwap, USDC_SCALE, WHBAR_SCALE } from '../engine/valuation.ts';
+import { accrueSwapFees, swapInputUsd } from '../engine/valuation.ts';
 import type { DB } from '../store/db.ts';
 import type { StrategyMetrics } from './metrics.ts';
 import type { ReplayWindow } from './windows.ts';
@@ -112,7 +113,10 @@ export interface FeeCalibrationWeek {
 export interface FeeCalibrationScan {
   windowStart: number;
   windowEnd: number;
+  /** Decision hours scanned (each holds the position for `horizonSec`). */
   hours: number;
+  /** Holding horizon per decision hour (the engine horizon, 24 h). Absent in scans made before the horizon scan. */
+  horizonSec?: number;
   positionNavUsd: number;
   widthPct: number;
   modeledUsd: number;
@@ -132,25 +136,40 @@ export interface FeeCalibrationDecision {
 }
 
 /**
- * Modeled (engine fee model, realized volumes) vs per-swap realized fees of an always-in-range ±5%
- * position re-sized every hour to $navUsd at the hour's price. See the module doc.
+ * Fee-RATE calibration scan, on the engine's own terms (horizon, in-range rule, liquidity input): at every
+ * hour t of the window whose horizon [t, t + horizonSec) ends inside the window (nothing after window.end is
+ * read), a $navUsd ±widthPct V2 range centred on S(t) is held for the horizon.
+ *   modeled  = the engine's fee formula (simulate.ts) on the REALIZED path: Σ over the pool-9 5-minute candles
+ *              ending in (t, t + horizon] of 1[S_close ∈ [Sa, Sb]] · volumeUsd · fee · lpShare · ℓ/(L(S_close)+ℓ),
+ *              with L = market(t).liquidityProfile held for the whole horizon (as the engine does);
+ *   realized = the per-swap fees the ledger credits to the same position (`accrueSwapFees` on the swaps in
+ *              [t, t + horizon), HBAR fees at S(t + horizon), as in grading).
+ * ratio = Σ realized / Σ modeled. Volume and price path are the realized ones on both sides, so the scalar
+ * absorbs only the fee-rate model error (liquidity share — including its correlation with being in range —
+ * and the close-vs-swap in-range rule), never the volume or volatility forecast.
+ *
+ * (Before: an "always in range" position re-sized every hour counted EVERY swap. The engine applies the
+ * share only on in-range steps of a centred range over 24 h, and in-range swaps meet more liquidity than the
+ * average swap (fast moves out of the range find the dominant LP left behind), so that scan measured the
+ * wrong population.) Weekly buckets by decision hour; the volume check runs over the window's whole hours.
  */
-export function feeCalibrationScan(db: DB, window: Pick<ReplayWindow, 'start' | 'end'>, opts: { navUsd?: number; widthPct?: number } = {}): FeeCalibrationScan {
+export function feeCalibrationScan(db: DB, window: Pick<ReplayWindow, 'start' | 'end'>, opts: { navUsd?: number; widthPct?: number; horizonSec?: number; liquidityModel?: HistoricalLiquidityModel } = {}): FeeCalibrationScan {
   const navUsd = opts.navUsd ?? 2000;
   const widthPct = opts.widthPct ?? 0.05;
-  const src = new HistoricalDataSource(db, { now: window.end });
+  const horizon = opts.horizonSec ?? DEFAULT_PARAMS.horizonSteps * 300;
+  const src = new HistoricalDataSource(db, { now: window.end, ...(opts.liquidityModel ? { liquidityModel: opts.liquidityModel } : {}) });
   src.reload();
-  const candles = loadCandles(db, POOL9, window.start - 3600, window.end + 3600);
+  const candles = loadCandles(db, POOL9, window.start - 3600, window.end + 3600).filter((c) => c.endTs <= window.end);
   const ends = candles.map((c) => c.endTs);
+  const swaps = loadSwaps(db, window.start, window.end);
+  const swapTs = swaps.map((sw) => sw.ts);
   const k = POOL9_FEE_RATE * POOL9_LP_SHARE;
   let modeled = 0;
   let realized = 0;
-  let candleVol = 0;
-  let swapVol = 0;
   const weeks = new Map<number, FeeCalibrationWeek>();
   let hours = 0;
-  for (let h = window.start; h < window.end; h += 3600) {
-    const h1 = Math.min(h + 3600, window.end);
+  for (let h = window.start; h + horizon <= window.end; h += 3600) {
+    const h1 = h + horizon;
     const S = src.priceAtSync(h);
     const pos = initialPosition(S, h, navUsd, widthPct).v2;
     if (!pos) throw new Error('feeCalibrationScan: no V2 position');
@@ -161,20 +180,11 @@ export function feeCalibrationScan(db: DB, window: Pick<ReplayWindow, 'start' | 
       const c = candles[i];
       if (!c || !Number.isFinite(c.volumeUsd) || !(c.close > 0)) continue;
       const Sc = 1 / c.close;
-      mod += c.volumeUsd * k * (lraw / (lookup(Sc) + lraw));
-      candleVol += c.volumeUsd;
+      if (Sc >= pos.Sa && Sc <= pos.Sb) mod += c.volumeUsd * k * (lraw / (lookup(Sc) + lraw));
     }
-    const swaps = loadSwaps(db, h, h1);
-    const wide = { ts: h, hbar: 0, usdc: 0, feesHbar: 0, feesUsdc: 0, costsUsd: 0, v2: { Sa: S / 1e3, Sb: S * 1e3, L: pos.L } };
-    const acc = accrueSwapFees(wide, swaps, POOL9_FEE_RATE, POOL9_LP_SHARE);
-    const S1 = src.priceAtSync(h1);
-    const rea = acc.feesHbar * S1 + acc.feesUsdc;
-    for (const sw of swaps) {
-      const a0 = Number(sw.amount0);
-      const a1 = Number(sw.amount1);
-      if (a0 > 0) swapVol += a0 / USDC_SCALE;
-      if (a1 > 0) swapVol += (a1 / WHBAR_SCALE) * priceFromSwap(sw);
-    }
+    const book = { ts: h, hbar: 0, usdc: 0, feesHbar: 0, feesUsdc: 0, costsUsd: 0, v2: pos };
+    const acc = accrueSwapFees(book, swaps.slice(lowerBound(swapTs, h), lowerBound(swapTs, h1)), POOL9_FEE_RATE, POOL9_LP_SHARE);
+    const rea = acc.feesHbar * src.priceAtSync(h1) + acc.feesUsdc;
     modeled += mod;
     realized += rea;
     hours += 1;
@@ -185,11 +195,19 @@ export function feeCalibrationScan(db: DB, window: Pick<ReplayWindow, 'start' | 
     w.realizedUsd += rea;
     weeks.set(wk, w);
   }
+  let candleVol = 0;
+  for (let i = upperBound(ends, window.start); i < candles.length; i++) {
+    const v = candles[i]?.volumeUsd as number;
+    if (Number.isFinite(v)) candleVol += v;
+  }
+  let swapVol = 0;
+  for (const sw of swaps) swapVol += swapInputUsd(sw);
   const weekly = [...weeks.values()].map((w) => ({ ...w, ratio: w.modeledUsd > 0 ? w.realizedUsd / w.modeledUsd : Number.NaN }));
   return {
     windowStart: window.start,
     windowEnd: window.end,
     hours,
+    horizonSec: horizon,
     positionNavUsd: navUsd,
     widthPct,
     modeledUsd: modeled,

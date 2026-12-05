@@ -3,7 +3,9 @@ import { DEFAULT_PARAMS } from '../../src/engine/evaluate.ts';
 import type { StrategyMetrics } from '../../src/replay/metrics.ts';
 import { comboParams, comboRunId, decideFeeCalibration, feeCalibrationScan, rankResults, selectBest, tuneGrid, type TuneComboResult } from '../../src/replay/tune.ts';
 import { windowsFromBounds } from '../../src/replay/windows.ts';
-import { DAY, HOUR, synthHistory } from '../core/synthetic.ts';
+import { DAY, HOUR, STEP, memDb, synthHistory } from '../core/synthetic.ts';
+import { swapAt } from '../engine/fixtures.ts';
+import type { DB } from '../../src/store/db.ts';
 
 const metrics = (over: Partial<StrategyMetrics>): StrategyMetrics =>
   ({
@@ -66,11 +68,12 @@ describe('fee calibration', () => {
     expect(decideFeeCalibration({ ratio: Number.NaN, weekly: [] }).apply).toBe(false);
   });
 
-  it('scans modeled vs per-swap realized fees hour by hour (synthetic history)', () => {
+  it('scans a centred ±5% range held for the 24 h engine horizon at every hour (synthetic history)', () => {
     const H0 = 1_790_006_400;
-    const h = synthHistory({ startTs: H0, days: 2, sigma5m: 0.0015, volumeUsd: 8000 });
-    const scan = feeCalibrationScan(h.db, { start: H0 + DAY, end: H0 + DAY + 12 * HOUR });
-    expect(scan.hours).toBe(12);
+    const h = synthHistory({ startTs: H0, days: 3, sigma5m: 0.0015, volumeUsd: 8000 });
+    const scan = feeCalibrationScan(h.db, { start: H0 + DAY, end: H0 + 3 * DAY });
+    expect(scan.horizonSec).toBe(DAY);
+    expect(scan.hours).toBe(25); // decision hours t with t + 24 h ≤ end: nothing after the window is read
     expect(scan.modeledUsd).toBeGreaterThan(0);
     expect(scan.realizedUsd).toBeGreaterThan(0);
     expect(scan.ratio).toBeCloseTo(scan.realizedUsd / scan.modeledUsd, 12);
@@ -78,6 +81,36 @@ describe('fee calibration', () => {
     expect(scan.volumeRatio).toBeGreaterThan(0.5);
     expect(scan.volumeRatio).toBeLessThan(2);
     expect(scan.weekly).toHaveLength(1);
+    expect(feeCalibrationScan(h.db, { start: H0 + DAY, end: H0 + DAY + 12 * HOUR }).hours).toBe(0);
+  });
+
+  it('counts only what the engine counts: swaps outside the centred range (thin liquidity) do not enter either side', () => {
+    // Regression for the old "always in range, re-sized hourly" scan: it credited every swap, so a fast move
+    // out of a ±5% range — where the dominant LP is left behind and the active L is 4× lower — inflated the
+    // realized share relative to what the engine models for the range (ratio here would be ≫ 1).
+    const H0 = 1_790_006_400;
+    const S0 = 0.047;
+    const db: DB = memDb();
+    const insC = db.prepare(`INSERT INTO candles (pool, interval, start_ts, end_ts, open, high, low, close, volume_usd, liquidity_usd) VALUES (?, 'FIVEMIN', ?, ?, ?, ?, ?, ?, ?, ?)`);
+    const insS = db.prepare(`INSERT INTO swaps (pool, ts, block, tx_hash, log_index, amount0, amount1, sqrt_price_x96, liquidity, tick) VALUES ('v2:9', ?, ?, ?, 0, ?, ?, ?, ?, ?)`);
+    const excursion = (start: number) => start >= H0 + 2 * DAY + 4 * HOUR && start < H0 + 2 * DAY + 6 * HOUR;
+    db.transaction(() => {
+      let k = 0;
+      for (let start = H0; start < H0 + 3 * DAY; start += STEP, k++) {
+        const out = excursion(start);
+        const S = out ? 1.2 * S0 : S0;
+        const usd = out ? 5000 : 1000;
+        // USDC in only: WHBAR fees would be valued at S(t + 24 h), which is 1.2·S0 for horizons ending inside the excursion
+        const sw = swapAt(S, out && k % 2 ? -usd : usd, out ? 1e14 : 4e14, start + 150);
+        insC.run('v2:9', start, start + STEP, 1 / S, 1 / S, 1 / S, 1 / S, usd, 2.75e6);
+        insC.run('v1:160', start, start + STEP, 1 / S, 1 / S, 1 / S, 1 / S, 10, 400_000);
+        insS.run(sw.ts, k + 1, `0x${(k + 1).toString(16)}`, sw.amount0, sw.amount1, sw.sqrtPriceX96, sw.liquidity, sw.tick);
+      }
+    })();
+    const scan = feeCalibrationScan(db, { start: H0 + DAY, end: H0 + 3 * DAY });
+    expect(scan.hours).toBe(25);
+    expect(scan.ratio).toBeCloseTo(1, 3);
+    expect(scan.volumeRatio).toBeCloseTo(1, 3);
   });
 });
 
