@@ -49,6 +49,12 @@ export interface RequestStats {
   retries: number;
   /** Requests that still failed after all retries (the session then fell back to HOLD). */
   unrecovered: number;
+  /** Failed attempts by cause ('http_503', 'timeout', 'http_429', 'http_503_flex', …). */
+  byCause?: Record<string, number>;
+  /** Total back-off wait, ms. */
+  waitMs?: number;
+  /** Requests re-sent on the standard tier after a slow / refused Flex attempt. */
+  tierFallbacks?: number;
 }
 
 /** Per-strategy result over the run's window (the agent or a baseline). */

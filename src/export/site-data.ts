@@ -188,9 +188,17 @@ function seriesOf(db: DB, runId: string): RunDetail['series'] {
 }
 
 function requestStatsOf(rep: AgentReplayReport): RequestStats | null {
-  const rs = rep.requestStats as (RequestStats & { byCause?: Record<string, number>; waitMs?: number }) | null | undefined;
+  const rs = rep.requestStats as (RequestStats & { byCause?: Record<string, number>; waitMs?: number; tierFallbacks?: number }) | null | undefined;
   if (!rs) return null;
-  return { requests: rs.requests, failedAttempts: rs.failedAttempts, retries: rs.retries, unrecovered: rs.unrecovered, ...(rs.byCause ? { byCause: rs.byCause } : {}), ...(rs.waitMs !== undefined ? { waitMs: rs.waitMs } : {}) } as RequestStats;
+  return {
+    requests: rs.requests,
+    failedAttempts: rs.failedAttempts,
+    retries: rs.retries,
+    unrecovered: rs.unrecovered,
+    ...(rs.byCause ? { byCause: rs.byCause } : {}),
+    ...(rs.waitMs !== undefined ? { waitMs: rs.waitMs } : {}),
+    ...(rs.tierFallbacks !== undefined ? { tierFallbacks: rs.tierFallbacks } : {}),
+  } as RequestStats;
 }
 
 /** Strategy key in the exported files: the run's own strategy is 'agent'; baselines keep their names. */
