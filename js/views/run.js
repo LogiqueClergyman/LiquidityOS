@@ -526,6 +526,7 @@ function processPanel(r, detail) {
         stat('Failed attempts', rs ? int(rs.failedAttempts) : DASH, rs?.failedAttempts ? 'warn' : ''),
         stat('Retries', rs ? int(rs.retries) : DASH),
         stat('Unrecovered', rs ? int(rs.unrecovered) : DASH, rs?.unrecovered ? 'bad' : ''),
+        ...(rs && rs.tierFallbacks ? [stat('Flex → standard', int(rs.tierFallbacks))] : []),
         stat('Runtime', dur(r.runtimeSec)),
         stat('Prompt', r.promptVersion ? String(r.promptVersion).slice(0, 10) : DASH),
       ),
