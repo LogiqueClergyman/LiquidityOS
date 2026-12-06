@@ -26,3 +26,4 @@ LiquidityOS_PRD_v2.md
 
 # Worker lock
 data/worker.pid
+/submission/
