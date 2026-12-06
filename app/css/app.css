@@ -1,15 +1,18 @@
-/* LiquidityOS — dark, judge-friendly theme. Colour-blind-safe palette (Okabe–Ito based). */
+/* LiquidityOS — "Midnight bloom" theme (Black current #12142E, Clear hanada #4C3894, Plum smoke #B387E8,
+   Pale fuji #F6C6E2) over glass panels. Data series keep the colour-blind-safe palette (Okabe–Ito based). */
 :root {
-  --bg: #0b0f17;
-  --bg2: #0e1420;
-  --panel: #121a28;
-  --panel2: #172134;
-  --border: #233049;
-  --border2: #2d3b57;
-  --text: #e6edf3;
-  --text2: #c4cfdc;
-  --muted: #8b98a9;
-  --accent: #56b4e9;
+  --bg: #12142e;
+  --bg2: #161838;
+  --panel: rgba(23, 22, 54, 0.78);
+  --panel2: rgba(38, 32, 82, 0.8);
+  --border: rgba(179, 135, 232, 0.16);
+  --border2: rgba(179, 135, 232, 0.28);
+  --text: #f1edf9;
+  --text2: #d6cdea;
+  --muted: #a397bd;
+  --accent: #b387e8;
+  --accent2: #f6c6e2;
+  --hanada: #4c3894;
   --pos: #3dd6a3;
   --neg: #ff8a65;
   --warn: #f0e442;
@@ -32,13 +35,38 @@ body {
   margin: 0;
   font: 14px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   color: var(--text);
-  background: radial-gradient(1200px 500px at 15% -10%, rgba(86, 180, 233, 0.08), transparent 60%), radial-gradient(900px 400px at 95% 0%, rgba(204, 121, 167, 0.07), transparent 60%), var(--bg);
+  background:
+    radial-gradient(1100px 760px at 92% 105%, rgba(246, 198, 226, 0.3), transparent 60%),
+    radial-gradient(1300px 900px at 78% 70%, rgba(179, 135, 232, 0.28), transparent 62%),
+    radial-gradient(1100px 760px at 38% 34%, rgba(76, 56, 148, 0.55), transparent 66%),
+    linear-gradient(158deg, #12142e 0%, #17163c 38%, #251e58 70%, #3a2a70 100%);
+  background-attachment: fixed;
   min-height: 100vh;
   font-variant-numeric: tabular-nums;
 }
 a {
   color: var(--accent);
   text-decoration: none;
+}
+/* film grain over the gradient (static, pointer-transparent) */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0.06;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+body > * {
+  position: relative;
+  z-index: 1;
+}
+.brand b {
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 a:hover {
   text-decoration: underline;
@@ -121,8 +149,8 @@ code {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: rgba(11, 15, 23, 0.86);
-  backdrop-filter: blur(10px);
+  background: rgba(18, 20, 46, 0.7);
+  backdrop-filter: blur(14px) saturate(1.2);
   border-bottom: 1px solid var(--border);
 }
 .topbar-inner {
@@ -245,7 +273,8 @@ code {
 
 /* ── generic ── */
 .panel {
-  background: linear-gradient(180deg, var(--panel), #101725);
+  background: linear-gradient(180deg, var(--panel), rgba(18, 20, 46, 0.86));
+  backdrop-filter: blur(10px);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
