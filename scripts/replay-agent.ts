@@ -913,7 +913,8 @@ export async function runAgentCli(argv: readonly string[], deps: AgentCliDeps = 
       return 1;
     }
     case 'dev':
-      return cmdDev(flags, c);
+      // --repeat N: pass N of the same configuration on the same window (run id suffix -rN)
+      return cmdDev(flags, c, Math.max(0, Math.floor(numFlag(flags, 'repeat', 0))));
     case 'repeat':
       return cmdRepeat(flags, c);
     case 'results': {
