@@ -1,7 +1,7 @@
 {
  "version": 1,
- "generatedAt": "2026-12-06T04:54:17.181Z",
- "gitCommit": "9c77bdb",
+ "generatedAt": "2026-12-06T05:22:26.336Z",
+ "gitCommit": "1ec0b00",
  "title": "LiquidityOS — an autonomous LLM liquidity agent on Hedera",
  "disclaimer": "REPLAY numbers are simulated on historical Hedera mainnet data with the live agent loop and no lookahead; TESTNET numbers are real Hedera testnet transactions mirroring a $2,000 paper pot. None of these numbers are profit or a forecast.",
  "windows": [
@@ -421,6 +421,108 @@
    "file": "runs/holdout2-agent-gemini-4-hydrogen-wB.json"
   },
   {
+   "runId": "holdout2-agent-gemini-4-hydrogen-wB-r1",
+   "kind": "replay",
+   "decider": "agent",
+   "model": "gemini-4-hydrogen",
+   "provider": "openai-compatible",
+   "window": "h2_week_b",
+   "start": 1778371200,
+   "end": 1778976000,
+   "days": 7,
+   "pass": 1,
+   "status": "done",
+   "promptVersion": "83550d8d",
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 1998.37,
+   "navEndUsd": 2016.04,
+   "excessVsHoldUsd": 32.6,
+   "excessVsUnmanagedUsd": 3.62,
+   "vsFarmerUsd": 2.13,
+   "worstWeekPct": -1.71,
+   "attribution": {
+    "feesUsd": 4.48,
+    "incentivesUsd": 28.37,
+    "stakingUsd": 0.16,
+    "costsUsd": 2.94
+   },
+   "sessions": 30,
+   "executed": 1,
+   "ruleFires": 1,
+   "deviating": 0,
+   "agreeing": 30,
+   "rejections": 1,
+   "forcedHolds": 0,
+   "llmCostUsd": 0.5444,
+   "tokens": {
+    "input": 323998,
+    "output": 6998,
+    "cacheRead": 78697
+   },
+   "requestStats": {
+    "requests": 38,
+    "failedAttempts": 0,
+    "retries": 0,
+    "unrecovered": 0,
+    "byCause": {},
+    "waitMs": 0
+   },
+   "runtimeSec": 598.45,
+   "file": "runs/holdout2-agent-gemini-4-hydrogen-wB-r1.json"
+  },
+  {
+   "runId": "holdout2-agent-gemini-4-hydrogen-wA-r1",
+   "kind": "replay",
+   "decider": "agent",
+   "model": "gemini-4-hydrogen",
+   "provider": "openai-compatible",
+   "window": "h2_week_a",
+   "start": 1775347200,
+   "end": 1775952000,
+   "days": 7,
+   "pass": 1,
+   "status": "done",
+   "promptVersion": "83550d8d",
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 1998.69,
+   "navEndUsd": 2046.02,
+   "excessVsHoldUsd": 35.84,
+   "excessVsUnmanagedUsd": 11.66,
+   "vsFarmerUsd": 2.34,
+   "worstWeekPct": -1.86,
+   "attribution": {
+    "feesUsd": 4.69,
+    "incentivesUsd": 33.04,
+    "stakingUsd": 0.17,
+    "costsUsd": 2.6
+   },
+   "sessions": 32,
+   "executed": 2,
+   "ruleFires": 1,
+   "deviating": 0,
+   "agreeing": 32,
+   "rejections": 0,
+   "forcedHolds": 0,
+   "llmCostUsd": 0.6008,
+   "tokens": {
+    "input": 348319,
+    "output": 8981,
+    "cacheRead": 146059
+   },
+   "requestStats": {
+    "requests": 46,
+    "failedAttempts": 0,
+    "retries": 0,
+    "unrecovered": 0,
+    "byCause": {},
+    "waitMs": 0
+   },
+   "runtimeSec": 652.8,
+   "file": "runs/holdout2-agent-gemini-4-hydrogen-wA-r1.json"
+  },
+  {
    "runId": "live-agent-agent-1796513863",
    "kind": "live",
    "decider": "agent",
@@ -471,6 +573,18 @@
   "treasuryAccount": "0.0.11735399",
   "hcsTopic": "0.0.11735401",
   "receipts": [
+   {
+    "seq": 37,
+    "runId": "live-agent-agent-1796533335",
+    "ts": 1796533335,
+    "label": "PROPOSE (executed on testnet) · COSIGN:AUTO · NAV $1999.31",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796533713.790541806",
+     "0.0.11735398@1796533703.876804024",
+     "0.0.11735398@1796533708.355160927"
+    ]
+   },
    {
     "seq": 36,
     "runId": "live-agent-agent-1796513863",

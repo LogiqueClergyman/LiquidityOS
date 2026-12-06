@@ -72,7 +72,7 @@ export async function render(root, ctx) {
       'div',
       { class: 'kpis' },
       kpi('Held-out LLM runs', int(heldAgent.length), `${models.size} model${models.size === 1 ? '' : 's'} · ${held.length} held-out window${held.length === 1 ? '' : 's'}`),
-      kpi('Inside the weekly risk budget', withWorst.length ? `${inside.length}/${withWorst.length}` : DASH, withWorst.length ? `worst week ${pct(Math.max(...withWorst.map((r) => r.worstWeekPct)))} vs ${pct(withWorst[0].riskBudgetPct, 0)} budget` : 'no data', inside.length === withWorst.length && withWorst.length ? 'good' : ''),
+      kpi('Inside the weekly risk budget', withWorst.length ? `${inside.length}/${withWorst.length}` : DASH, withWorst.length ? (Math.max(...withWorst.map((r) => r.worstWeekPct)) <= 0 ? `no losing week (budget: loss ≤ ${pct(withWorst[0].riskBudgetPct, 0)})` : `worst weekly loss ${pct(Math.max(...withWorst.map((r) => r.worstWeekPct)))} vs ${pct(withWorst[0].riskBudgetPct, 0)} budget`) : 'no data', inside.length === withWorst.length && withWorst.length ? 'good' : ''),
       kpi('LLM sessions (held-out)', int(sess), sess ? `${int(exec)} executed moves · ${share(exec / sess)} acted` : null),
       kpi(
         'Max LLM cost per week',
@@ -296,7 +296,7 @@ async function smartFacts(ctx, heldAgent, decided) {
   if (ww.length) {
     const inside = ww.filter((r) => r.worstWeekPct <= r.riskBudgetPct).length;
     const worst = Math.max(...ww.map((r) => r.worstWeekPct));
-    out.push(fact(`${inside}/${ww.length}`, 'Inside the risk budget', `held-out runs kept the worst week within the ${pct(ww[0].riskBudgetPct, 0)} budget (worst ${pct(worst)}). The engine rejects any plan whose simulated worst week breaks it.`, gauge(worst, ww[0].riskBudgetPct, { compact: true }), inside === ww.length ? 'good' : 'warn'));
+    out.push(fact(`${inside}/${ww.length}`, 'Inside the risk budget', `held-out runs kept the worst week within the ${pct(ww[0].riskBudgetPct, 0)} loss budget (${worst <= 0 ? 'no 7-day window lost money vs hold' : `worst loss ${pct(worst)}`}). The engine rejects any plan whose simulated worst week breaks it.`, gauge(worst, ww[0].riskBudgetPct, { compact: true }), inside === ww.length ? 'good' : 'warn'));
   }
 
   // selectivity
