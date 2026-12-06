@@ -31,6 +31,7 @@
  * HOLDOUT-2 (2026-03-08 → 06-05) runs need --holdout2 and refuse a configuration that already ran on it (the same run
  * id or the same configKey) unless --force-rerun.
  */
+import { applyLlmProfile } from '../src/config/llm-profile.ts';
 import { spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -958,6 +959,13 @@ if (isMain) {
   const tag = `[${new Date().toISOString()} pid ${process.pid}]`;
   const log = (s: string) => appendFileSync(AGENT_LOG, `${tag} ${s}\n`);
   log(`$ replay-agent ${process.argv.slice(2).join(' ')}`);
+  // --llm-profile <name>: one of the LLM_PROFILE_<NAME>_* provider profiles in .env (src/config/llm-profile.ts)
+  const prof = applyLlmProfile(process.argv.slice(2));
+  if (prof) {
+    const m = `LLM profile ${prof.name}: ${prof.provider} ${prof.model}${prof.host ? ` @ ${prof.host}` : ''}`;
+    console.log(m);
+    log(m);
+  }
   startMemoryWatchdog((m) => {
     console.error(m);
     log(m);

@@ -46,6 +46,7 @@ import { createFallbackProvider, createProviderOrStub } from './agent/llm/factor
 import type { LlmProvider } from './agent/llm/types.ts';
 import { env, ownerEnv, requireEnv, ROOT } from './config/env.ts';
 import { loadAutoOwnerKey, resolveOwnerSigning } from './config/owner-signing.ts';
+import { applyLlmProfile } from './config/llm-profile.ts';
 import { AGENT_ENGINE_VERSION, type ToolLoopProvider } from './agentic/contract.ts';
 import { createLoopProvider } from './agentic/llm/factory.ts';
 import { AGENT_SOURCE_SERIES } from './agentic/snapshot.ts';
@@ -186,7 +187,8 @@ async function main(): Promise<number> {
   const flags = parseFlags(process.argv.slice(2));
   const mode = `${flags.dryRun ? 'DRY RUN' : 'LIVE'}${flags.earning ? ' · EARNING MODE' : ''}${flags.decider ? ` · AGENT MODE (decider ${flags.decider})` : ''}`;
 
-  // 1. env (never printed).
+  // 1. env (never printed); --llm-profile <name> selects an LLM_PROFILE_<NAME>_* provider profile first.
+  const prof = applyLlmProfile(process.argv.slice(2));
   const e = env();
   requireEnv('HOT_ID', 'AGENT_KEY');
   if (!flags.dryRun) requireEnv('HCS_TOPIC_ID', 'TREASURY_ID');
@@ -262,6 +264,7 @@ async function main(): Promise<number> {
         ? 'OWNER SIGNING: AUTO (testnet only) — this worker holds the owner key and co-signs approvals / top-ups itself; receipts say COSIGN:AUTO. Use OWNER_SIGNING=manual for anything beyond testnet.'
         : 'OWNER SIGNING: MANUAL — the owner key never enters this process; approvals / top-ups wait for npm run cosign',
     ]);
+    if (prof) log(`LLM profile ${prof.name}: ${prof.provider} ${prof.model}${prof.host ? ` @ ${prof.host}` : ''}`);
     log(`hot ${hotId.toString()}${e.TREASURY_ID ? `, treasury ${e.TREASURY_ID}` : ''}${e.HCS_TOPIC_ID ? `, receipts topic ${e.HCS_TOPIC_ID} ${hashscanTopic(e.HCS_TOPIC_ID)}` : ''}`);
     log(`engine ${ENGINE_VERSION} frozen ${frozen.frozenAt ?? '?'} (${frozen.tuneRunId ?? '?'}): λ=${frozen.params.lambda} buffer=$${frozen.params.bufferUsdFloor} widths=${frozen.params.widths.join('/')} paths=${frozen.params.paths} horizon=${frozen.params.horizonSteps}×5m feeCalibration=${frozen.feeCalibration}`);
     if (frozenEarn) {

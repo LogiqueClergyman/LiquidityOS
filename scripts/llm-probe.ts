@@ -4,13 +4,14 @@
  * no chain, no HCS. Use it to check a new provider / model / OPENAI_COMPAT_* knob set before a dry-run or a replay:
  * a 400 on an optional parameter, a model that never calls tools, malformed tool arguments, 429s, cost per session.
  *
- *   npx tsx scripts/llm-probe.ts --yes [--model <id>] [--timeout-ms 120000]
+ *   npx tsx scripts/llm-probe.ts --yes [--llm-profile <name>] [--model <id>] [--timeout-ms 120000]
  *
  * Reads LLM_PROVIDER / OPENAI_COMPAT_* / ANTHROPIC_* / LLM_MODEL / LLM_PRICE_* from .env. Never prints a key.
  * Exit 0 = the session ended with the model's own decision (end HOLD or ACCEPTED); 1 = forced HOLD (see the control events);
  * 2 = refused (config).
  */
 import { env } from '../src/config/env.ts';
+import { applyLlmProfile } from '../src/config/llm-profile.ts';
 import { createLoopProvider } from '../src/agentic/llm/factory.ts';
 import { runSession } from '../src/agentic/session/loop.ts';
 import { fakeImpls, makeSnapshot } from '../tests/agentic/session-fixtures.ts';
@@ -21,6 +22,8 @@ function flag(name: string): string | undefined {
 }
 
 async function main(): Promise<number> {
+  const prof = applyLlmProfile(process.argv.slice(2)); // --llm-profile <name> (src/config/llm-profile.ts)
+  if (prof) console.log(`LLM profile ${prof.name}: ${prof.provider} ${prof.model}${prof.host ? ` @ ${prof.host}` : ''}`);
   const e = env();
   if (e.LLM_PROVIDER === 'stub') {
     console.error('refusing: LLM_PROVIDER=stub (set openai-compatible or anthropic in .env)');
