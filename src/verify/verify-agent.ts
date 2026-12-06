@@ -354,7 +354,7 @@ function replaySerializer(header: Extract<TranscriptRecord, { type: 'header' }>)
   if (header.provider === 'anthropic') {
     const thinking = typeof st.thinking === 'string' && st.thinking !== 'default' ? (st.thinking as LoopThinking) : undefined;
     const effort = typeof st.effort === 'string' && st.effort !== 'default' ? (st.effort as LoopEffort) : undefined;
-    const p = new AnthropicLoopProvider({ apiKey: 'verify-offline', model: header.model, ...(thinking ? { thinking } : {}), ...(effort ? { effort } : {}), ...(st.autoCacheTtl === '1h' || st.autoCacheTtl === '5m' ? { autoCacheTtl: st.autoCacheTtl } : {}) } as ConstructorParameters<typeof AnthropicLoopProvider>[0]);
+    const p = new AnthropicLoopProvider({ apiKey: 'verify-offline', model: header.model, ...(thinking ? { thinking } : {}), ...(effort ? { effort } : {}), ...(st.autoCacheTtl === '1h' || st.autoCacheTtl === '5m' ? { autoCacheTtl: st.autoCacheTtl } : {}), ...(st.strict === false ? { strictTools: false } : {}) } as ConstructorParameters<typeof AnthropicLoopProvider>[0]);
     return { serialize: (req) => JSON.stringify(p.buildBody(req)), note: 'Anthropic wire body rebuilt offline' };
   }
   if (header.provider === 'openai-compatible') {

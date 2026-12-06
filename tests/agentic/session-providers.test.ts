@@ -465,4 +465,13 @@ describe('createLoopProvider (env → provider, no secrets echoed)', () => {
     await expect(p2.send(req)).rejects.toMatchObject({ status: 429 });
     expect(p2.requestStats()).toMatchObject({ unrecovered: 1, retries: 0 });
   });
+
+  it('Anthropic adapter: strictTools false sends every tool non-strict (large schemas) and records it in settings', () => {
+    const req: LoopRequest = { system: 's', tools: [{ name: 'a', description: 'd', inputSchema: { type: 'object' }, strict: true }], messages: [], maxTokens: 10, staticCacheTtl: '5m' };
+    const strict = new AnthropicLoopProvider({ apiKey: 'k', model: 'claude-sonnet-5-5' });
+    const loose = new AnthropicLoopProvider({ apiKey: 'k', model: 'claude-sonnet-5-5', strictTools: false });
+    expect((strict.buildBody(req).tools as Array<{ strict?: boolean }>)[0]?.strict).toBe(true);
+    expect((loose.buildBody(req).tools as Array<{ strict?: boolean }>)[0]?.strict).toBe(false);
+    expect(loose.settings().strict).toBe(false);
+  });
 });

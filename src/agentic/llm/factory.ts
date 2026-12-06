@@ -141,7 +141,11 @@ export function createLoopProvider(env: ProviderEnv, opts: CreateLoopProviderOpt
         // retry knobs shared with the OpenAI-compatible adapter (LLM_PROFILE_<NAME>_RATE_LIMIT_RETRIES / _TRANSIENT_RETRIES)
         ...(() => {
           const k = opts.envKnobs ?? parseOpenAiCompatKnobs(process.env);
-          return { ...(k.rateLimitRetries ? { rateLimitRetries: k.rateLimitRetries } : {}), ...(k.transientRetries !== undefined ? { transientRetries: k.transientRetries } : {}) };
+          return {
+            ...(k.rateLimitRetries ? { rateLimitRetries: k.rateLimitRetries } : {}),
+            ...(k.transientRetries !== undefined ? { transientRetries: k.transientRetries } : {}),
+            ...(k.strictTools !== undefined ? { strictTools: k.strictTools } : {}),
+          };
         })(),
       });
     }

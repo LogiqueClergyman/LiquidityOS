@@ -88,12 +88,12 @@ export function toAnthropicMessages(messages: readonly LoopMessage[]): Anthropic
   );
 }
 
-export function toAnthropicTools(req: LoopRequest): Anthropic.Tool[] {
-  return req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Tool.InputSchema, strict: t.strict }));
+export function toAnthropicTools(req: LoopRequest, strictTools = true): Anthropic.Tool[] {
+  return req.tools.map((t) => ({ name: t.name, description: t.description, input_schema: t.inputSchema as Anthropic.Tool.InputSchema, strict: strictTools && t.strict }));
 }
 
 /** The exact request body (key order fixed; see the module doc). */
-export function buildAnthropicLoopBody(model: string, req: LoopRequest, profile: AnthropicLoopProfile, autoCacheTtl: '5m' | '1h' = '5m'): Anthropic.MessageCreateParamsNonStreaming {
+export function buildAnthropicLoopBody(model: string, req: LoopRequest, profile: AnthropicLoopProfile, autoCacheTtl: '5m' | '1h' = '5m', strictTools = true): Anthropic.MessageCreateParamsNonStreaming {
   const body: Record<string, unknown> = { model, max_tokens: req.maxTokens };
   if (profile.thinking) body.thinking = profile.thinking;
   if (profile.effort) body.output_config = { effort: profile.effort };
@@ -101,7 +101,7 @@ export function buildAnthropicLoopBody(model: string, req: LoopRequest, profile:
   // a 1h entry must come before any 5m entry: the automatic (later) breakpoint may be 1h only if the static one is 1h
   body.cache_control = { type: 'ephemeral', ttl: autoCacheTtl === '1h' && req.staticCacheTtl === '1h' ? '1h' : '5m' };
   body.system = [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral', ttl: req.staticCacheTtl } }];
-  body.tools = toAnthropicTools(req);
+  body.tools = toAnthropicTools(req, strictTools);
   body.messages = toAnthropicMessages(req.messages);
   return body as unknown as Anthropic.MessageCreateParamsNonStreaming;
 }
@@ -145,6 +145,9 @@ export interface AnthropicLoopOptions {
   /** TTL of the automatic latest-message breakpoint (default 5m; requests inside a session are seconds apart). */
   autoCacheTtl?: '5m' | '1h';
   priceOverride?: PriceOverride;
+  /** Strict (grammar-constrained) tool inputs. Default true; false when the API refuses the compiled grammar of
+   *  large schemas ("compiled grammar is too large"). Inputs are still validated by the tools' own schemas. */
+  strictTools?: boolean;
   /** Back-off retries on HTTP 429 (not the spend cap). Default 0. */
   rateLimitRetries?: number;
   /** Back-off retries on 5xx / 529 / timeout / connection errors (replaces maxRetries). */
@@ -170,6 +173,7 @@ export class AnthropicLoopProvider implements ToolLoopProvider {
   private readonly rateLimitRetries: number;
   private readonly transientRetries: number | undefined;
   private readonly sleep: (ms: number) => Promise<void>;
+  private readonly strictTools: boolean;
 
   constructor(opts: AnthropicLoopOptions) {
     if (!opts.apiKey) throw new LlmProviderError('Anthropic loop provider needs an API key', { kind: 'config' });
@@ -182,6 +186,7 @@ export class AnthropicLoopProvider implements ToolLoopProvider {
     this.rateLimitRetries = Math.max(0, Math.floor(opts.rateLimitRetries ?? 0));
     this.transientRetries = opts.transientRetries === undefined ? undefined : Math.max(0, Math.floor(opts.transientRetries));
     this.sleep = opts.sleep ?? ((ms: number) => new Promise<void>((res) => setTimeout(res, ms)));
+    this.strictTools = opts.strictTools ?? true;
     const co: ClientOptions = { apiKey: opts.apiKey, maxRetries: 0, timeout: this.timeoutMs };
     if (opts.baseURL) co.baseURL = opts.baseURL;
     if (opts.fetch) co.fetch = opts.fetch;
@@ -194,7 +199,7 @@ export class AnthropicLoopProvider implements ToolLoopProvider {
       thinking: this.profile.thinking?.type ?? 'default',
       effort: this.profile.effort ?? 'default',
       tool_choice: 'auto+disable_parallel_tool_use',
-      strict: true,
+      strict: this.strictTools,
       autoCacheTtl: this.autoCacheTtl,
       priceVersion: PRICE_TABLE_VERSION,
       ...(this.rateLimitRetries ? { rateLimitRetries: this.rateLimitRetries } : {}),
@@ -208,7 +213,7 @@ export class AnthropicLoopProvider implements ToolLoopProvider {
   }
 
   buildBody(req: LoopRequest): Anthropic.MessageCreateParamsNonStreaming {
-    return buildAnthropicLoopBody(this.model, req, this.profile, this.autoCacheTtl);
+    return buildAnthropicLoopBody(this.model, req, this.profile, this.autoCacheTtl, this.strictTools);
   }
 
   worstCaseUsd(req: LoopRequest): number {
