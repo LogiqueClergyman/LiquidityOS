@@ -1156,7 +1156,8 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
       ...(earning ? { earning } : {}),
       ...(agent ? { agent } : {}),
       pendingSchedules: pending,
-      ownerSigning: safeEnv()?.OWNER_SIGNING ?? 'manual',
+      // the run's own setting (worker flag / UI config) wins over the API process env
+      ownerSigning: str(obj(obj(params).agent).ownerSigning) ?? safeEnv()?.OWNER_SIGNING ?? 'manual',
       llm: {
         day,
         spentTodayUsd: num(llm.committed) ?? 0,
