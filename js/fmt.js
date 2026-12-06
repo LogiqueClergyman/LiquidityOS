@@ -14,6 +14,8 @@ export function usd(x, { sign = true, dp = 2 } = {}) {
   return `${pre}$${fixed(r, dp)}`;
 }
 export const money = (x, dp = 2) => usd(x, { sign: false, dp });
+/** +$203 (whole dollars, for headline numbers) */
+export const usd0 = (x) => usd(x, { dp: 0 });
 
 /** Compact USD for axes: $35, $1.2k */
 export function usdShort(x) {
@@ -77,6 +79,18 @@ export function shortDateTime(t) {
   const x = d(t);
   return x ? `${p2(x.getUTCDate())} ${MON[x.getUTCMonth()]} ${p2(x.getUTCHours())}:${p2(x.getUTCMinutes())}` : DASH;
 }
+/** Axis tick: "8 Mar" on multi-day spans, "14:00" within a day or two. */
+export function axisDate(t, span) {
+  const x = d(t);
+  if (!x) return '';
+  if (span > 2.5 * 86400) return `${x.getUTCDate()} ${MON[x.getUTCMonth()]}`;
+  return `${p2(x.getUTCHours())}:${p2(x.getUTCMinutes())}`;
+}
+/** "Sun 6 Dec 2026, 11:27 UTC" */
+export function longDateTime(t) {
+  const x = d(t);
+  return x ? `${DAY[x.getUTCDay()]} ${x.getUTCDate()} ${MON[x.getUTCMonth()]} ${x.getUTCFullYear()}, ${p2(x.getUTCHours())}:${p2(x.getUTCMinutes())} UTC` : DASH;
+}
 export function time(t) {
   const x = d(t);
   return x ? `${p2(x.getUTCHours())}:${p2(x.getUTCMinutes())}:${p2(x.getUTCSeconds())} UTC` : DASH;
@@ -86,6 +100,7 @@ export function dateRange(a, b) {
   const x = d(a);
   const y = d(b);
   if (!x || !y) return DASH;
+  if (x.getUTCFullYear() === y.getUTCFullYear() && x.getUTCMonth() === y.getUTCMonth() && x.getUTCDate() === y.getUTCDate()) return date(a);
   if (x.getUTCFullYear() === y.getUTCFullYear() && x.getUTCMonth() === y.getUTCMonth()) return `${p2(x.getUTCDate())} → ${p2(y.getUTCDate())} ${MON[y.getUTCMonth()]} ${y.getUTCFullYear()}`;
   if (x.getUTCFullYear() === y.getUTCFullYear()) return `${p2(x.getUTCDate())} ${MON[x.getUTCMonth()]} → ${p2(y.getUTCDate())} ${MON[y.getUTCMonth()]} ${y.getUTCFullYear()}`;
   return `${date(a)} → ${date(b)}`;

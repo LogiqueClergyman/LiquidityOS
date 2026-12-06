@@ -1,0 +1,107 @@
+/* Global navigation (translucent, 48px) and footer. */
+
+.gnav {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  height: var(--nav-h);
+  background: rgba(22, 22, 23, 0.72);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+  backdrop-filter: saturate(180%) blur(20px);
+  border-bottom: 1px solid var(--hair);
+}
+.gnav-inner {
+  max-width: 1120px;
+  height: 100%;
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.gnav-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin-right: auto;
+  flex: none;
+}
+.gnav-brand:hover { color: #fff; text-decoration: none; }
+.gnav-brand svg { display: block; width: 22px; height: 22px; }
+.gnav-links { display: flex; align-items: center; gap: 4px; }
+.gnav-links a {
+  color: rgba(255, 255, 255, 0.8);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  padding: 6px 12px;
+  border-radius: var(--pill);
+  transition: color 0.2s var(--ease), background 0.2s var(--ease);
+}
+.gnav-links a:hover { color: #fff; text-decoration: none; }
+.gnav-links a[aria-current='page'] { color: #fff; background: rgba(255, 255, 255, 0.1); }
+.gnav-badges { display: flex; gap: 6px; }
+.gnav-badges:empty { display: none; }
+.badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: var(--pill); background: rgba(255, 214, 10, 0.14); color: #ffe46b; letter-spacing: 0.02em; }
+
+.gnav-toggle {
+  display: none;
+  appearance: none;
+  border: 0;
+  background: none;
+  color: #fff;
+  width: 40px;
+  height: 40px;
+  margin-right: -10px;
+  cursor: pointer;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+}
+.gnav-toggle svg { width: 18px; height: 18px; }
+.gnav-toggle .l1,
+.gnav-toggle .l2 { transition: transform 0.3s var(--ease); transform-origin: 9px 9px; }
+.gnav[data-open='true'] .gnav-toggle .l1 { transform: rotate(45deg) translateY(3px); }
+.gnav[data-open='true'] .gnav-toggle .l2 { transform: rotate(-45deg) translateY(-3px); }
+
+@media (max-width: 734px) {
+  .gnav-toggle { display: inline-flex; }
+  .gnav-links {
+    position: fixed;
+    inset: var(--nav-h) 0 auto 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    height: calc(100vh - var(--nav-h));
+    height: calc(100dvh - var(--nav-h));
+    padding: 20px 36px 32px;
+    background: #000;
+    overflow-y: auto;
+    visibility: hidden;
+    opacity: 0;
+    transform: translateY(-8px);
+    transition: opacity 0.25s var(--ease), transform 0.25s var(--ease), visibility 0s linear 0.25s;
+  }
+  .gnav[data-open='true'] .gnav-links { visibility: visible; opacity: 1; transform: none; transition: opacity 0.25s var(--ease), transform 0.25s var(--ease); }
+  .gnav-links a { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; padding: 10px 0; border-radius: 0; color: rgba(255, 255, 255, 0.86); }
+  body.menu-open { overflow: hidden; }
+  body.menu-open .gnav { background: #000; }
+  .gnav-links a[aria-current='page'] { background: none; color: #fff; }
+  .gnav-links a[aria-current='page']::after { content: ''; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); margin-left: 10px; vertical-align: middle; }
+}
+
+/* ── footer ── */
+.footer { margin-top: auto; border-top: 1px solid var(--hair); background: var(--bg); }
+.footer-inner { max-width: 1120px; margin: 0 auto; padding: 28px var(--gutter) 40px; font-size: 12px; line-height: 1.5; color: var(--text-3); }
+.footer p { margin: 0 0 10px; }
+.footer .disclaimer { color: var(--text-2); max-width: 860px; margin-bottom: 14px; }
+.footer-row { padding-top: 14px; border-top: 1px solid var(--hair); }
+.footer .disclaimer b { color: var(--text); font-weight: 600; }
+.footer-row { display: flex; justify-content: space-between; gap: 10px 24px; flex-wrap: wrap; }
+.footer-links { display: flex; gap: 6px 18px; flex-wrap: wrap; }
+.footer a { color: var(--text-2); }
+.footer a:hover { color: var(--text); }

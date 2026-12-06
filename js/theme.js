@@ -1,27 +1,40 @@
-// Colour-blind-safe palette (Okabe–Ito based), consistent across views.
+// One palette for every chart, legend and marker (Apple dark-mode system colours).
+// Series: engine teal, Nemotron green, Gemini purple, Claude Sonnet orange, Claude Opus coral,
+// naive farmer yellow (dashed), passive pool gray, hold = the 0 line in white at low opacity.
 
 export const COLORS = {
-  engine: '#56B4E9', // sky blue
-  farmer: '#F0E442', // yellow
-  unmanaged: '#A3ACB9', // grey
-  hold: '#E6EDF3', // the 0 line
-  static: '#B79FE0',
-  grid: 'rgba(148,163,184,0.12)',
-  axis: '#8B98A9',
-  pos: '#3DD6A3',
-  neg: '#FF8A65',
+  engine: '#64D2FF',
+  nemotron: '#30D158',
+  gemini: '#BF5AF2',
+  sonnet: '#FF9F0A',
+  opus: '#FF6961',
+  farmer: '#FFD60A',
+  unmanaged: '#8E8E93', // passive pool
+  hold: 'rgba(255,255,255,0.38)',
+  static: '#636366',
+  accent: '#B387E8',
+  pink: '#F6C6E2',
+  grid: 'rgba(255,255,255,0.06)',
+  axis: '#86868B',
+  pos: '#30D158',
+  neg: '#FF453A',
+  warn: '#FFD60A',
+  budget: '#FF453A',
 };
 
-const MODEL_PALETTE = ['#009E73', '#CC79A7', '#E69F00', '#D55E00', '#4A9FE0', '#C9C35A'];
-const KNOWN = [
-  [/nemotron|nvidia/i, '#009E73'], // bluish green
-  [/gemini|google/i, '#CC79A7'], // reddish purple
-  [/opus/i, '#D55E00'], // vermillion
-  [/claude|anthropic|sonnet|haiku/i, '#E69F00'], // orange
-  [/gpt|openai/i, '#4A9FE0'], // blue
-];
+/** The "Midnight bloom" stops (hero + closing call-to-action only). */
+export const BLOOM = ['#12142E', '#4C3894', '#B387E8', '#F6C6E2'];
 
-/** Stable colour per model id (engine = sky blue). */
+const KNOWN = [
+  [/nemotron|nvidia/i, COLORS.nemotron],
+  [/gemini|google/i, COLORS.gemini],
+  [/opus/i, COLORS.opus],
+  [/sonnet|claude|anthropic|haiku/i, COLORS.sonnet],
+  [/gpt|openai/i, '#0A84FF'],
+];
+const EXTRA = ['#0A84FF', '#5E5CE6', '#FF375F', '#66D4CF', '#AC8EF0', '#FFB340'];
+
+/** Stable colour per model id (engine = teal). */
 export function modelColor(id, index) {
   if (!id) return COLORS.unmanaged;
   if (/^engine|earn-\d/i.test(id)) return COLORS.engine;
@@ -31,18 +44,31 @@ export function modelColor(id, index) {
   for (const [re, c] of KNOWN) if (re.test(id)) return c;
   const agents = (index?.models ?? []).filter((x) => x.decider === 'agent').map((x) => x.id);
   const i = agents.indexOf(id);
-  return MODEL_PALETTE[(i >= 0 ? i : [...id].reduce((a, ch) => a + ch.charCodeAt(0), 0)) % MODEL_PALETTE.length];
+  return EXTRA[(i >= 0 ? i : [...id].reduce((a, ch) => a + ch.charCodeAt(0), 0)) % EXTRA.length];
 }
 
 /** Colour of a baseline / strategy role. */
 export const roleColor = (role) => COLORS[role] ?? COLORS.static;
 
-/** Session kinds on the run timeline (colour + shape, never colour alone). */
+/** Short display name of a model (legends, end-of-line labels). */
+export function shortModel(label) {
+  return String(label ?? '')
+    .replace(/\s*\(no LLM\)/i, '')
+    .replace(/^Engine only$/i, 'Engine alone')
+    .replace(/\s*\(NVIDIA\)/i, '')
+    .replace(/ 3\.5 Super/i, ' 3.5');
+}
+
+/**
+ * Session kinds on the run timeline. Colour null = the run's own series colour; shape always differs, so the kind
+ * never depends on colour alone.
+ */
 export const KINDS = {
-  executed: { label: 'Executed proposal', color: '#FFFFFF', shape: 'circle' },
-  deviated: { label: 'Deviated from engine', color: '#E69F00', shape: 'diamond' },
-  rejected: { label: 'Rejected → corrected', color: '#FF7043', shape: 'triangle' },
-  forced: { label: 'Forced hold / blocked', color: '#F0E442', shape: 'square' },
-  hold: { label: 'HOLD', color: '#6B7486', shape: 'dot' },
+  executed: { label: 'Executed', color: null, shape: 'circle' },
+  deviated: { label: 'Overruled the engine', color: null, shape: 'diamond' },
+  rejected: { label: 'Rejected, then corrected', color: '#FF453A', shape: 'triangle' },
+  forced: { label: 'Forced hold', color: '#FFD60A', shape: 'square' },
+  hold: { label: 'Hold', color: '#636366', shape: 'dot' },
 };
 export const KIND_ORDER = ['executed', 'deviated', 'rejected', 'forced', 'hold'];
+export const kindColor = (kind, seriesColor) => KINDS[kind]?.color ?? seriesColor ?? '#FFFFFF';

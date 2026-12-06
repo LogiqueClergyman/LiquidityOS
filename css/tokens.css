@@ -1,0 +1,181 @@
+/* Design tokens + reset + base typography. Apple-inspired: neutral black canvas, typography does the hierarchy. */
+
+:root {
+  color-scheme: dark;
+
+  /* canvas & surfaces */
+  --bg: #000;
+  --bg-2: #0b0b0f;
+  --surface: #121215;
+  --surface-2: #1c1c21;
+  --surface-3: #26262c;
+  --fill: rgba(255, 255, 255, 0.05);
+  --fill-2: rgba(255, 255, 255, 0.08);
+  --fill-3: rgba(255, 255, 255, 0.12);
+  --hair: rgba(255, 255, 255, 0.08);
+  --hair-2: rgba(255, 255, 255, 0.14);
+
+  /* text */
+  --text: #f5f5f7;
+  --text-2: #a1a1a6;
+  --text-3: #86868b;
+
+  /* accent + Midnight bloom */
+  --accent: #b387e8;
+  --accent-hover: #c7a3f0;
+  --bloom-1: #12142e; /* black current */
+  --bloom-2: #4c3894; /* clear hanada */
+  --bloom-3: #b387e8; /* plum smoke */
+  --bloom-4: #f6c6e2; /* pale fuji */
+
+  /* semantic */
+  --pos: #30d158;
+  --neg: #ff453a;
+  --warn: #ffd60a;
+
+  /* series (keep in sync with js/theme.js) */
+  --c-engine: #64d2ff;
+  --c-nemotron: #30d158;
+  --c-gemini: #bf5af2;
+  --c-sonnet: #ff9f0a;
+  --c-opus: #ff6961;
+  --c-farmer: #ffd60a;
+  --c-passive: #8e8e93;
+
+  /* type */
+  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Helvetica Neue', Inter, Arial, sans-serif;
+  --mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+
+  /* shape & layout */
+  --r-xl: 28px;
+  --r-l: 22px;
+  --r-m: 14px;
+  --r-s: 10px;
+  --pill: 980px;
+  --nav-h: 48px;
+  --wrap: 1280px;
+  --wrap-lp: 1120px;
+  --gutter: 22px;
+  --ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-padding-top: calc(var(--nav-h) + 12px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 15px;
+  line-height: 1.47;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  color: var(--text);
+}
+h1 {
+  font-size: 40px;
+}
+h2 {
+  font-size: 28px;
+}
+h3 {
+  font-size: 17px;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+}
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+  text-underline-offset: 3px;
+}
+a:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+code,
+.mono {
+  font-family: var(--mono);
+  font-size: 0.92em;
+  letter-spacing: 0;
+}
+code {
+  background: var(--fill-2);
+  padding: 1px 6px;
+  border-radius: 6px;
+}
+
+img,
+svg {
+  max-width: 100%;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+
+::selection {
+  background: rgba(179, 135, 232, 0.45);
+  color: #fff;
+}
+
+.num,
+.tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

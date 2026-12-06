@@ -1,21 +1,23 @@
 // Live: the running agent's API (polled every 30 s); falls back to the exported testnet evidence (index.live).
 import { apiGet, apiLabel, discover, normBase } from '../api.js';
 import { gauge, timeChart } from '../charts.js';
-import { append, chip, clear, ext, h, panel } from '../dom.js';
+import { append, clear, ext, h, panel, tag } from '../dom.js';
 import { DASH, ago, compact, dateTime, int, money, shortDateTime, shortId, signCls, toSec, usd } from '../fmt.js';
 import { DEFAULT_TOPIC, accountUrl, runHref, topicUrl, txUrl } from '../links.js';
 import { COLORS, modelColor } from '../theme.js';
-import { kpi, windowExcessChart } from './shared.js';
+import { joinDot, lineIcon, pageHeader, stat } from '../ui.js';
+import { windowExcessChart } from './shared.js';
 
 const POLL_MS = 30_000;
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
 const o = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {});
 const arr = (x) => (Array.isArray(x) ? x : []);
+const pretty = (s) => String(s).replace(/_/g, ' ').toLowerCase().replace(/^./, (c) => c.toUpperCase());
 
 /** Small form to set the API URL (written to ?api= so it is saved and survives reloads). */
 export function connectBox(conn) {
   const input = h('input', { type: 'url', id: 'api-url', placeholder: 'http://localhost:8787', value: conn?.base || '', spellcheck: 'false', autocomplete: 'off' });
-  const msg = h('span', { class: 'muted small' });
+  const msg = h('span', { class: 'dim small', role: 'status' });
   const go = (value) => {
     const u = new URL(location.href);
     if (value === null) u.searchParams.set('api', 'off');
@@ -30,30 +32,40 @@ export function connectBox(conn) {
         e.preventDefault();
         const v = input.value.trim();
         if (normBase(v) === null) {
-          msg.textContent = 'Enter an http(s) URL, e.g. http://localhost:8787';
+          msg.textContent = 'Enter an http(s) URL, for example http://localhost:8787';
           return;
         }
         go(v);
       },
     },
-    h('label', { for: 'api-url' }, 'Agent API'),
+    h('label', { for: 'api-url' }, 'Agent API address'),
     input,
-    h('button', { class: 'btn primary small', type: 'submit' }, 'Connect'),
-    conn?.base ? h('button', { class: 'btn small', type: 'button', onclick: () => go(null) }, 'Forget saved URL') : null,
+    h('button', { class: 'btn primary', type: 'submit' }, 'Connect'),
+    conn?.base ? h('button', { class: 'btn outline', type: 'button', onclick: () => go(null) }, 'Forget saved address') : null,
     msg,
   );
 }
 
+const pill = (state, text) => h('span', { class: `status-pill ${state}` }, h('i', { class: 'dot', 'aria-hidden': 'true' }), text);
+
 export async function render(root, ctx) {
   const { index } = ctx;
-  const status = h('div', { class: 'live-status' }, h('span', { class: 'pill wait' }, 'connecting…'));
+  const status = h('div', { class: 'statusbar', role: 'status' }, pill('wait', 'Connecting…'));
   const body = h('div', { class: 'live-body' });
-  root.append(h('div', { class: 'page-head' }, h('h1', null, 'Live agent'), h('p', { class: 'muted' }, 'The running agent: a $2,000 paper pot priced on Hedera mainnet; every executed decision is mirrored as real Hedera TESTNET transactions with an HCS receipt.')), status, body);
+  root.append(
+    pageHeader({
+      eyebrow: 'Live',
+      title: 'The agent, right now.',
+      sub: 'A $2,000 paper pot priced on Hedera mainnet. Every executed decision is mirrored as real Hedera testnet transactions, with a receipt on Hedera Consensus Service.',
+    }),
+    status,
+    body,
+  );
 
   const conn = await discover();
   if (!ctx.alive()) return;
   if (!conn.ok) {
-    clear(status).append(h('span', { class: 'pill off' }, 'live API not connected'), h('span', { class: 'muted small' }, 'showing the exported testnet evidence'));
+    clear(status).append(pill('off', 'Live API not connected'), h('span', null, 'Showing the testnet evidence exported with the data.'));
     const charts = [];
     offline(body, ctx, conn, charts);
     return () => charts.forEach((c) => c.destroy());
@@ -92,7 +104,7 @@ export async function render(root, ctx) {
   timer = setInterval(refresh, POLL_MS);
   tick = setInterval(() => {
     const el = status.querySelector('.countdown');
-    if (el) el.textContent = `next refresh in ${Math.max(0, Math.round((nextAt - Date.now()) / 1000))} s`;
+    if (el) el.textContent = `refresh in ${Math.max(0, Math.round((nextAt - Date.now()) / 1000))} s`;
     const up = status.querySelector('.updated');
     if (up && lastOk) up.textContent = `updated ${ago(lastOk)}`;
   }, 1000);
@@ -110,18 +122,23 @@ function renderStatus(el, conn, st, err, lastOk) {
   const run = o(s.run);
   append(
     el,
-    s.paused === true ? h('span', { class: 'pill paused' }, '❚❚ paused') : st ? h('span', { class: 'pill on' }, '● running') : h('span', { class: 'pill off' }, 'unreachable'),
-    chip(String(acc.network ?? 'testnet').toUpperCase(), 'testnet'),
-    run.id ? h('span', { class: 'muted small' }, `run ${shortId(run.id, 22)}${run.status ? ` · ${run.status}` : ''}`) : null,
-    run.model ? h('span', { class: 'muted small' }, `model ${run.model}`) : null,
-    s.decider ? h('span', { class: 'muted small' }, `decider ${s.decider}`) : null,
-    s.appetite ? h('span', { class: 'muted small' }, `appetite ${s.appetite}`) : null,
-    s.ownerSigning ? h('span', { class: `muted small ${s.ownerSigning === 'auto' ? 'warn-text' : ''}` }, `owner signing ${s.ownerSigning}`) : null,
+    s.paused === true ? pill('paused', 'Paused') : st ? pill('on', 'Running') : pill('off', 'Unreachable'),
+    h(
+      'span',
+      null,
+      ...joinDot([
+        String(acc.network ?? 'testnet').replace(/^./, (c) => c.toUpperCase()),
+        run.model ? run.model : null,
+        s.decider ? `decider ${s.decider}` : null,
+        s.appetite ? `${s.appetite} appetite` : null,
+        s.ownerSigning ? h('span', { class: s.ownerSigning === 'auto' ? 'warn-text' : '' }, `owner signing ${s.ownerSigning}`) : null,
+      ]),
+    ),
     h('span', { class: 'grow' }),
-    err ? h('span', { class: 'neg small' }, err) : null,
-    h('span', { class: 'muted small updated' }, lastOk ? `updated ${ago(lastOk)}` : ''),
-    h('span', { class: 'muted small countdown' }, ''),
-    h('span', { class: 'muted small' }, `API: ${apiLabel(conn.base)}`),
+    err ? h('span', { class: 'neg' }, err) : null,
+    h('span', { class: 'dim updated' }, lastOk ? `updated ${ago(lastOk)}` : ''),
+    h('span', { class: 'dim countdown' }, ''),
+    h('span', { class: 'dim', title: run.id ?? '' }, `API ${apiLabel(conn.base)}`),
   );
 }
 
@@ -130,9 +147,11 @@ function describeTarget(t) {
   if (typeof t === 'string') return t;
   if (typeof t !== 'object') return String(t);
   const x = o(t);
+  if (Array.isArray(x.legs) && x.legs.length) return x.legs.map((l) => describeTarget(l)).join(' + ');
   const pool = x.pool ?? x.poolLabel ?? x.poolId ?? x.venue ?? null;
   const width = x.widthPct ?? x.width ?? null;
   const frac = x.fraction ?? x.fracNav ?? x.navFraction ?? x.sharePct ?? null;
+  if (pool && typeof pool === 'string' && /^v\d:\d+$/i.test(pool) && isNum(width) && isNum(frac)) return `Pool ${pool} ±${width}% · ${frac <= 1 ? Math.round(frac * 100) : frac}% of the pot${x.rule ? ' + rule' : ''}`;
   if (pool) {
     const w = isNum(width) ? ` ±${width}%` : '';
     const f = isNum(frac) ? ` ${frac <= 1 ? Math.round(frac * 100) : frac}%` : '';
@@ -152,26 +171,27 @@ function renderLive(body, index, conn, st, sessD, decD, marksD, recD, actD) {
   const counters = o(agent.counters);
   const dev7 = o(o(agent.deviation).day7);
   const runId = o(s.run).id;
-  const liveRun = index.runs.find((r) => r.kind === 'live');
+  const liveRun = index.runs.find((r) => r.kind === 'live' && r.runId === runId) ?? index.runs.find((r) => r.kind === 'live');
 
   body.append(
     h(
       'div',
-      { class: 'kpis' },
-      kpi('Paper NAV', money(nav.navUsd), nav.asOf ? `as of ${shortDateTime(toSec(nav.asOf))} UTC` : 'no marks yet', 'hero-kpi'),
-      kpi('Excess vs hold', h('span', { class: signCls(nav.vsHoldUsd) }, usd(nav.vsHoldUsd)), isNum(nav.startUsd) ? `start ${money(nav.startUsd)}` : null),
-      kpi('vs unmanaged LP', h('span', { class: signCls(nav.vsUnmanagedUsd) }, usd(nav.vsUnmanagedUsd)), null),
-      kpi('Risk budget used', gauge(rb.usedWorstWeekPctNav ?? null, rb.limitWorstWeekPctNav ?? null, { compact: true }), 'simulated worst week of the held pot'),
-      kpi('Sessions', int(counters.sessions ?? o(s.stats).cycles), `${int(o(s.stats).executed)} executed · ${int(dev7.deviations)} deviations (d7 ${usd(dev7.deviationValueUsd)})`),
-      kpi('LLM spend today', money(llm.spentTodayUsd), isNum(llm.dailyBudgetUsd) ? `budget ${money(llm.dailyBudgetUsd)} · ${int(llm.callsToday)} calls` : `${int(llm.callsToday)} calls`),
+      { class: 'stats' },
+      stat('Paper NAV', money(nav.navUsd), nav.asOf ? `as of ${shortDateTime(toSec(nav.asOf))} UTC` : 'no marks yet', 'hero'),
+      stat('Above holding', h('span', { class: signCls(nav.vsHoldUsd) }, usd(nav.vsHoldUsd)), isNum(nav.startUsd) ? `started at ${money(nav.startUsd)}` : null),
+      stat('vs passive pool', h('span', { class: signCls(nav.vsUnmanagedUsd) }, usd(nav.vsUnmanagedUsd)), null),
+      stat('Risk budget used', gauge(rb.usedWorstWeekPctNav ?? null, rb.limitWorstWeekPctNav ?? null, { compact: true }), 'simulated worst week of the pot'),
+      stat('Sessions', int(counters.sessions ?? o(s.stats).cycles), `${int(o(s.stats).executed)} executed · ${int(dev7.deviations)} overruled${isNum(dev7.deviationValueUsd) ? ` (day 7 ${usd(dev7.deviationValueUsd)})` : ''}`),
+      stat('LLM spend today', money(llm.spentTodayUsd), isNum(llm.dailyBudgetUsd) ? `of ${money(llm.dailyBudgetUsd)} · ${int(llm.callsToday)} calls` : `${int(llm.callsToday)} calls`),
     ),
   );
-  if (pos.description || pos.kind) body.append(h('div', { class: 'position' }, h('b', null, 'Position: '), pos.description ?? pos.kind, ' ', pos.inRange === false ? chip('out of range', 'bad') : pos.inRange === true ? chip('in range', 'agree') : null));
+  if (pos.description || pos.kind)
+    body.append(h('p', { class: 'position' }, h('span', null, 'Position'), h('b', null, pos.description ?? pos.kind), pos.inRange === false ? tag('Out of range', 'bad') : pos.inRange === true ? tag('In range', 'good') : null));
 
   // chart from marks
   const pts = arr(o(marksD).points).filter((p) => isNum(p?.ts));
   const chartEl = h('div', { class: 'chart' });
-  body.append(panel('Excess vs hold (paper NAV, testnet-mirrored)', chartEl, { aside: h('span', { class: 'muted small' }, `${int(o(marksD).total)} marks${runId ? ` · ${shortId(runId, 20)}` : ''}`) }));
+  body.append(panel('Value above holding', chartEl, { aside: `${int(o(marksD).total)} marks${runId ? ` · ${shortId(runId, 20)}` : ''}` }));
   let chart = null;
   if (pts.length > 1) {
     const t = pts.map((p) => toSec(p.ts));
@@ -182,7 +202,7 @@ function renderLive(body, index, conn, st, sessD, decD, marksD, recD, actD) {
       const c = u.ctx;
       const dpr = devicePixelRatio || 1;
       c.save();
-      c.strokeStyle = 'rgba(255,255,255,0.35)';
+      c.strokeStyle = 'rgba(179,135,232,0.45)';
       c.setLineDash([3 * dpr, 4 * dpr]);
       c.lineWidth = dpr;
       for (const e of events) {
@@ -197,15 +217,15 @@ function renderLive(body, index, conn, st, sessD, decD, marksD, recD, actD) {
     };
     chart = timeChart(chartEl, {
       t,
-      height: 260,
+      height: 280,
       hooks: { draw: [draw] },
       series: [
-        { label: 'Agent (live)', color: modelColor(o(o(st).run).model, index), values: ex, width: 2.2 },
-        ...(um.some(isNum) ? [{ label: 'Unmanaged LP', color: COLORS.unmanaged, values: um, dash: [3, 4], width: 1.3 }] : []),
-        { label: 'Hold (= 0)', color: COLORS.hold, values: t.map(() => 0), width: 1 },
+        { label: 'Agent (live)', color: modelColor(o(o(st).run).model, index), values: ex, width: 2.25 },
+        ...(um.some(isNum) ? [{ label: 'Passive pool', color: COLORS.unmanaged, values: um, width: 1.25 }] : []),
+        { label: 'Holding', color: COLORS.hold, values: t.map(() => 0), width: 1 },
       ],
     });
-    chartEl.append(h('p', { class: 'muted tiny' }, 'Dashed vertical lines: executed decisions.'));
+    chartEl.append(h('p', { class: 'card-note' }, 'Dashed vertical lines mark executed decisions.'));
   } else chartEl.append(h('div', { class: 'empty' }, 'No marks yet for the live run.'));
 
   // sessions + decisions
@@ -216,7 +236,7 @@ function renderLive(body, index, conn, st, sessD, decD, marksD, recD, actD) {
       'div',
       { class: 'grid2' },
       panel(
-        `Latest agent sessions (${sessions.length})`,
+        'Latest agent sessions',
         sessions.length
           ? h(
               'ul',
@@ -225,16 +245,29 @@ function renderLive(body, index, conn, st, sessD, decD, marksD, recD, actD) {
                 h(
                   'li',
                   null,
-                  h('div', { class: 'feed-top' }, h('span', { class: 'mono muted' }, shortDateTime(toSec(x.ts))), h('span', { class: `dec ${x.decision === 'PROPOSE' ? 'prop' : 'hold'}` }, x.decision ?? x.end ?? '?'), x.executed ? chip('executed', 'agree') : x.blockedBy ? chip(`blocked: ${x.blockedBy}`, 'bad') : null, arr(x.trigger).map((t) => chip(t, 'trig'))),
-                  h('div', { class: 'feed-main' }, describeTarget(x.target) ?? (x.decision === 'HOLD' ? 'hold' : DASH)),
-                  h('div', { class: 'feed-sub muted small' }, `${arr(x.toolCalls).length} tool calls${arr(x.toolCalls).length ? ` (${[...new Set(arr(x.toolCalls))].join(', ')})` : ''} · ${money(x.costUsd, 4)} · ${compact(x.inputTokens)} in / ${compact(x.outputTokens)} out`, x.sessionId ? [' · ', ext(`${conn.base}api/sessions/${encodeURIComponent(x.sessionId)}`, 'transcript JSON')] : null),
+                  h(
+                    'div',
+                    { class: 'feed-top' },
+                    h('span', { class: 'tnum' }, shortDateTime(toSec(x.ts))),
+                    h('span', { class: `dec ${x.decision === 'PROPOSE' ? 'prop' : 'hold'}` }, pretty(x.decision ?? x.end ?? '?')),
+                    x.executed ? tag('Executed', 'good') : x.blockedBy ? tag(`Blocked: ${x.blockedBy}`, 'bad') : null,
+                    arr(x.trigger).length ? h('span', null, arr(x.trigger).map(pretty).join(', ')) : null,
+                  ),
+                  h('div', { class: 'feed-main' }, describeTarget(x.target) ?? (x.decision === 'HOLD' ? 'Hold' : DASH)),
+                  h(
+                    'div',
+                    { class: 'feed-sub' },
+                    `${arr(x.toolCalls).length} tool calls${arr(x.toolCalls).length ? ` (${[...new Set(arr(x.toolCalls))].join(', ')})` : ''} · ${money(x.costUsd, 4)} · ${compact(x.inputTokens)} in / ${compact(x.outputTokens)} out`,
+                    x.sessionId ? [' · ', ext(`${conn.base}api/sessions/${encodeURIComponent(x.sessionId)}`, 'transcript')] : null,
+                  ),
                 ),
               ),
             )
           : h('div', { class: 'empty' }, 'No agent sessions yet.'),
+        { aside: `${sessions.length}` },
       ),
       panel(
-        `Latest decisions (${cycles.length} of ${int(o(decD).total)})`,
+        'Latest decisions',
         cycles.length
           ? h(
               'ul',
@@ -244,21 +277,30 @@ function renderLive(body, index, conn, st, sessD, decD, marksD, recD, actD) {
                 return h(
                   'li',
                   null,
-                  h('div', { class: 'feed-top' }, h('span', { class: 'mono muted' }, shortDateTime(toSec(c.ts))), h('span', { class: `dec ${c.action === 'EXECUTE' ? 'prop' : 'hold'}` }, c.action ?? '?'), d.source ? chip(d.source, 'trig') : null, o(c.policy).status ? chip(`policy ${o(c.policy).status}`, o(c.policy).status === 'PASS' ? 'agree' : 'bad') : null, isNum(c.receiptSeq) ? chip(`HCS #${c.receiptSeq}`, 'testnet') : null),
-                  h('div', { class: 'feed-main' }, c.chosen ?? DASH, h('span', { class: `num ${signCls(c.vsHoldUsd)}` }, ` ${usd(c.vsHoldUsd)} vs hold`)),
-                  d.justification ? h('div', { class: 'feed-sub muted small' }, d.justification.length > 220 ? `${d.justification.slice(0, 218)}…` : d.justification) : null,
+                  h(
+                    'div',
+                    { class: 'feed-top' },
+                    h('span', { class: 'tnum' }, shortDateTime(toSec(c.ts))),
+                    h('span', { class: `dec ${c.action === 'EXECUTE' ? 'prop' : 'hold'}` }, pretty(c.action ?? '?')),
+                    d.source ? h('span', null, d.source) : null,
+                    o(c.policy).status ? tag(`Policy ${o(c.policy).status}`, o(c.policy).status === 'PASS' ? 'good' : 'bad') : null,
+                    isNum(c.receiptSeq) ? tag(`HCS #${c.receiptSeq}`, 'testnet') : null,
+                  ),
+                  h('div', { class: 'feed-main' }, c.chosen ?? DASH, h('span', { class: `num ${signCls(c.vsHoldUsd)}` }, `${usd(c.vsHoldUsd)} vs holding`)),
+                  d.justification ? h('div', { class: 'feed-sub' }, d.justification.length > 220 ? `${d.justification.slice(0, 218)}…` : d.justification) : null,
                 );
               }),
             )
           : h('div', { class: 'empty' }, 'No decisions yet.'),
+        { aside: `${cycles.length} of ${int(o(decD).total)}` },
       ),
     ),
   );
 
   // evidence
-  body.append(h('div', { class: 'grid2' }, accountsPanel(o(st).accounts, index), receiptsPanel(arr(o(recD).items), o(recD).topic, o(recD).total)));
-  body.append(actionsPanel(o(actD)));
-  if (liveRun) body.append(h('p', { class: 'muted small' }, 'Exported history of the live run: ', h('a', { href: runHref(liveRun.runId) }, 'open in the run explorer →')));
+  body.append(h('div', { class: 'grid-evidence' }, accountsPanel(o(st).accounts, index), receiptsPanel(arr(o(recD).items), o(recD).topic, o(recD).total)));
+  body.append(h('div', { class: 'grid2', style: 'grid-template-columns:minmax(0,1fr)' }, actionsPanel(o(actD))));
+  if (liveRun) body.append(h('p', { class: 'lp-foot', style: 'text-align:left' }, h('a', { class: 'more', href: runHref(liveRun.runId) }, 'Every session of the live run in the explorer')));
   return chart;
 }
 
@@ -266,7 +308,7 @@ function accountsPanel(accounts, index) {
   const a = o(accounts);
   const L = index.live ?? {};
   const rows = [
-    ['Hot account (agent)', o(a.hot).id ?? L.hotAccount],
+    ['Agent (hot account)', o(a.hot).id ?? L.hotAccount],
     ['Treasury (2-of-2: agent + owner)', o(a.treasury).id ?? L.treasuryAccount],
     ['Owner', o(a.owner).id ?? null],
   ].filter(([, id]) => id);
@@ -275,27 +317,35 @@ function accountsPanel(accounts, index) {
     'Testnet accounts',
     h(
       'dl',
-      { class: 'facts wide' },
+      { class: 'facts' },
       rows.map(([label, id]) => [h('dt', null, label), h('dd', null, ext(accountUrl(id, L.explorerBase), id, 'mono'))]),
-      h('dt', null, 'HCS receipt topic'),
+      h('dt', null, 'Receipt topic (HCS)'),
       h('dd', null, ext(topicUrl(topic, L.explorerBase), topic, 'mono')),
       h('dt', null, 'Network'),
-      h('dd', null, chip(String(a.network ?? L.network ?? 'testnet').toUpperCase(), 'testnet')),
+      h('dd', null, tag(String(a.network ?? L.network ?? 'testnet'), 'testnet')),
     ),
   );
 }
 
+/** "PROPOSE:<proposal hash>" → "Propose e8e9de9e…" (full value on hover); "HOLD" → "Hold". */
+function receiptDecision(d) {
+  if (typeof d !== 'string' || !d) return DASH;
+  const [kind, ref] = d.split(':');
+  const label = kind.charAt(0) + kind.slice(1).toLowerCase();
+  return ref ? h('span', { title: d }, label, ' ', h('span', { class: 'mono dim small' }, `${ref.slice(0, 8)}…`)) : label;
+}
+
 function receiptsPanel(items, topic, total) {
   return panel(
-    `HCS receipts (${items.length}${isNum(total) ? ` of ${int(total)}` : ''})`,
+    'Receipts on HCS',
     items.length
       ? h(
           'div',
           { class: 'table-wrap' },
           h(
             'table',
-            { class: 'data-table compact' },
-            h('thead', null, h('tr', null, h('th', null, 'Seq'), h('th', null, 'Time'), h('th', null, 'Decision'), h('th', null, 'Policy'), h('th', null, 'Links'))),
+            { class: 'table compact' },
+            h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Seq'), h('th', { scope: 'col' }, 'Time'), h('th', { scope: 'col' }, 'Decision'), h('th', { scope: 'col' }, 'Policy'), h('th', { scope: 'col' }, 'Links'))),
             h(
               'tbody',
               null,
@@ -304,33 +354,33 @@ function receiptsPanel(items, topic, total) {
                 return h(
                   'tr',
                   null,
-                  h('td', { class: 'mono' }, isNum(r.sequence) ? `#${r.sequence}` : DASH),
-                  h('td', { class: 'mono muted nowrap' }, shortDateTime(toSec(r.createdAtMs))),
-                  h('td', null, r.chosen ?? DASH, r.status ? h('small', { class: 'muted' }, ` · ${r.status}`) : null),
+                  h('td', { class: 'tnum' }, isNum(r.sequence) ? `#${r.sequence}` : DASH),
+                  h('td', { class: 'dim nowrap tnum' }, shortDateTime(toSec(r.createdAtMs))),
+                  h('td', null, r.chosen ?? receiptDecision(o(r.receipt).decision), r.status && r.status !== 'published' ? h('small', { class: 'dim' }, ` · ${r.status}`) : null),
                   h('td', null, r.policy ?? DASH),
-                  h('td', { class: 'links' }, l.message ? ext(l.message, 'message') : null, ' ', l.mirror ? ext(l.mirror, 'mirror') : null, ' ', arr(r.txIds).length ? `${arr(r.txIds).length} tx` : null),
+                  h('td', { class: 'links nowrap' }, l.message ? ext(l.message, 'message') : null, l.mirror ? ext(l.mirror, 'mirror') : null, arr(r.txIds).length ? h('span', { class: 'dim' }, ` ${arr(r.txIds).length} tx`) : null),
                 );
               }),
             ),
           ),
         )
       : h('div', { class: 'empty' }, 'No receipts yet.'),
-    { aside: o(topic).hashscan ? ext(o(topic).hashscan, `topic ${o(topic).id}`) : null },
+    { aside: o(topic).hashscan ? ext(o(topic).hashscan, `${items.length}${isNum(total) ? ` of ${int(total)}` : ''} · topic ${o(topic).id}`) : `${items.length}${isNum(total) ? ` of ${int(total)}` : ''}` },
   );
 }
 
 function actionsPanel(a) {
   const items = arr(a.items);
   return panel(
-    `Testnet actions (${items.length}${isNum(a.total) ? ` of ${int(a.total)}` : ''})`,
+    'Testnet actions',
     items.length
       ? h(
           'div',
           { class: 'table-wrap' },
           h(
             'table',
-            { class: 'data-table compact' },
-            h('thead', null, h('tr', null, ['Time', 'Kind', 'Venue', 'Status', 'Fee (HBAR)', 'Transaction'].map((t, i) => h('th', { class: i === 4 ? 'num' : '' }, t)))),
+            { class: 'table compact' },
+            h('thead', null, h('tr', null, ['Time', 'Kind', 'Venue', 'Status', 'Fee (HBAR)', 'Transaction'].map((t, i) => h('th', { class: i === 4 ? 'num' : '', scope: 'col' }, t)))),
             h(
               'tbody',
               null,
@@ -338,10 +388,16 @@ function actionsPanel(a) {
                 h(
                   'tr',
                   null,
-                  h('td', { class: 'mono muted' }, shortDateTime(toSec(x.createdAtMs))),
+                  h('td', { class: 'dim tnum nowrap' }, shortDateTime(toSec(x.createdAtMs))),
                   h('td', null, x.kind ?? DASH),
                   h('td', null, x.venue ?? DASH),
-                  h('td', null, chip(x.status ?? '?', x.status === 'confirmed' ? 'agree' : x.status === 'failed' ? 'bad' : 'trig'), x.error ? h('small', { class: 'neg' }, ` ${String(x.error).slice(0, 80)}`) : null),
+                  h(
+                    'td',
+                    { class: 'nowrap' },
+                    h('i', { class: 'dot', style: `--c:${x.status === 'confirmed' ? 'var(--pos)' : x.status === 'failed' ? 'var(--neg)' : 'var(--text-3)'};margin-right:8px`, 'aria-hidden': 'true' }),
+                    pretty(x.status ?? '?'),
+                    x.error ? h('small', { class: 'neg' }, ` ${String(x.error).slice(0, 80)}`) : null,
+                  ),
                   h('td', { class: 'num' }, isNum(x.feeHbar) ? x.feeHbar.toFixed(4) : DASH),
                   h('td', null, x.txId ? ext(x.hashscan ?? txUrl(x.txId), shortId(x.txId, 18), 'mono') : DASH),
                 ),
@@ -350,7 +406,7 @@ function actionsPanel(a) {
           ),
         )
       : h('div', { class: 'empty' }, 'No testnet actions yet.'),
-    { aside: isNum(a.totalFeeHbar) ? h('span', { class: 'muted small' }, `${int(a.confirmed)} confirmed · ${a.totalFeeHbar.toFixed(3)} HBAR fees`) : null },
+    { aside: isNum(a.totalFeeHbar) ? `${items.length}${isNum(a.total) ? ` of ${int(a.total)}` : ''} · ${int(a.confirmed)} confirmed · ${a.totalFeeHbar.toFixed(3)} HBAR fees` : `${items.length}` },
   );
 }
 
@@ -362,28 +418,28 @@ function offline(body, ctx, conn, charts) {
   const liveRun = index.runs.find((r) => r.kind === 'live');
   body.append(
     h(
-      'div',
-      { class: 'panel offline' },
-      h('div', { class: 'offline-icon', 'aria-hidden': 'true' }, '⌁'),
+      'section',
+      { class: 'card offline', 'aria-labelledby': 'offline-title' },
+      h('div', { class: 'offline-icon', 'aria-hidden': 'true' }, lineIcon('plug', '')),
       h(
         'div',
         null,
-        h('h2', null, 'Live API not connected'),
-        h('p', null, 'This static site shows the replays and the latest testnet evidence exported with the data. The live dashboard reads the running agent’s API.'),
-        h('p', { class: 'muted small' }, 'To connect: run ', h('code', null, 'npm run api'), ' (default port 8787) and open this page with ', h('code', null, '?api=http://localhost:8787'), ', or enter the URL:'),
+        h('h2', { id: 'offline-title' }, 'Connect to the running agent'),
+        h('p', null, 'This site shows the replays and the testnet evidence exported with the data. The live view reads the agent’s own API.'),
+        h('p', { class: 'small dim' }, 'Run ', h('code', null, 'npm run api'), ' (port 8787) and open this page with ', h('code', null, '?api=http://localhost:8787'), ', or enter the address:'),
         connectBox(conn),
-        conn?.tried?.length ? h('p', { class: 'muted tiny' }, `Tried: ${conn.tried.map((t) => `${t.base} → ${t.error ?? 'no'}`).join(' · ')}`) : null,
+        conn?.tried?.some((t) => t.base !== '(same origin)') ? h('p', { class: 'tiny dim', style: 'margin-top:12px' }, `Tried: ${conn.tried.map((t) => `${t.base} → ${t.error ?? 'no'}`).join(' · ')}`) : null,
       ),
     ),
   );
   if (liveRun) {
     const el = h('div', { class: 'chart' });
     body.append(
-      panel(`Live run so far: excess vs hold (exported ${shortDateTime(liveRun.end)} UTC)`, [el, h('p', { class: 'muted small' }, 'Paper NAV priced on mainnet; executed decisions mirrored on testnet. ', h('a', { href: runHref(liveRun.runId) }, 'Open every session in the run explorer →'))], {
-        aside: chip('TESTNET', 'testnet'),
-      }),
+      h('h2', { class: 'section-title' }, 'The live run so far'),
+      h('p', { class: 'section-sub' }, `Exported ${dateTime(liveRun.end)}. Paper NAV priced on mainnet; executed decisions mirrored on testnet.`),
+      panel('Value above holding', [el, h('p', { class: 'card-note' }, h('a', { class: 'more', href: runHref(liveRun.runId) }, 'Open every session in the explorer'))], { aside: tag('Testnet', 'testnet') }),
     );
-    windowExcessChart(el, ctx, liveRun.window, { height: 240 })
+    windowExcessChart(el, ctx, liveRun.window, { height: 260 })
       .then((c) => {
         if (!c) return;
         if (ctx.alive()) charts.push(c);
@@ -397,41 +453,47 @@ function offline(body, ctx, conn, charts) {
   }
   const topic = L.hcsTopic ?? DEFAULT_TOPIC;
   body.append(
-    h('h2', { class: 'section-title' }, 'Testnet evidence (exported)'),
+    h('h2', { class: 'section-title' }, 'Testnet evidence'),
+    h('p', { class: 'section-sub' }, 'Accounts, the receipt topic, and the latest receipts, as exported.'),
     h(
       'div',
-      { class: 'grid2' },
+      { class: 'grid2', style: 'margin-top:0' },
       accountsPanel(null, index),
       panel(
         'Verify it yourself',
         h(
           'ol',
-          { class: 'verify' },
-          h('li', null, 'Open the HCS topic on HashScan: ', ext(topicUrl(topic, L.explorerBase), topic, 'mono'), ' — each message is a decision receipt (decision hash, policy result, tx ids).'),
-          h('li', null, 'Open a receipt’s transactions below: the SaucerSwap moves executed on testnet.'),
-          h('li', null, 'Recompute the decision hash from the published decision and compare it with the receipt.'),
+          { class: 'verify-steps' },
+          h('li', null, h('span', null, 'Open the receipt topic on HashScan: ', ext(topicUrl(topic, L.explorerBase), topic, 'mono'), '. Each message is a decision receipt: decision hash, policy result, transaction ids.')),
+          h('li', null, h('span', null, 'Open a receipt’s transactions below: the SaucerSwap moves executed on testnet.')),
+          h('li', null, h('span', null, 'Run ', h('code', null, 'npm run verify -- <seq>'), ' to rebuild the decision and re-run every check.')),
         ),
       ),
     ),
-    panel(
-      `Latest receipts (${L.receipts.length})`,
-      L.receipts.length
-        ? h(
-            'ul',
-            { class: 'receipts' },
-            L.receipts.map((r) =>
-              h(
-                'li',
-                null,
-                h('div', { class: 'rc-top' }, h('span', { class: 'mono rc-seq' }, `#${r.seq ?? '?'}`), h('span', { class: 'mono muted' }, dateTime(r.ts)), r.verified ? chip(`verified ${r.verified}`, 'agree') : chip('not verified', 'trig'), r.runId ? h('span', { class: 'muted small' }, r.runId) : null),
-                h('div', { class: 'rc-label' }, r.label ?? DASH),
-                arr(r.txIds).length ? h('div', { class: 'rc-tx' }, arr(r.txIds).map((tx) => ext(txUrl(tx, L.explorerBase), shortId(tx, 22), 'mono'))) : h('div', { class: 'muted small' }, 'receipt only (no transactions)'),
+    h(
+      'div',
+      { class: 'grid2', style: 'grid-template-columns:minmax(0,1fr)' },
+      panel(
+        'Latest receipts',
+        L.receipts.length
+          ? h(
+              'ul',
+              { class: 'receipts' },
+              L.receipts.map((r) =>
+                h(
+                  'li',
+                  null,
+                  h('span', { class: 'rc-seq' }, `#${r.seq ?? '?'}`),
+                  h('span', { class: 'rc-label' }, r.label ?? DASH),
+                  h('span', { class: 'rc-side' }, r.verified ? tag(`Verified ${r.verified}`, 'good') : null),
+                  h('span', { class: 'rc-meta' }, ...joinDot([dateTime(r.ts), r.runId || null])),
+                  arr(r.txIds).length ? h('span', { class: 'rc-tx' }, arr(r.txIds).map((tx) => ext(txUrl(tx, L.explorerBase), shortId(tx, 22), 'mono'))) : null,
+                ),
               ),
-            ),
-          )
-        : h('div', { class: 'empty' }, 'No receipts exported.'),
-      { aside: ext(topicUrl(topic, L.explorerBase), 'all messages on HashScan') },
+            )
+          : h('div', { class: 'empty' }, 'No receipts exported.'),
+        { aside: ext(topicUrl(topic, L.explorerBase), `All ${L.receipts.length} on HashScan`) },
+      ),
     ),
   );
 }
-
