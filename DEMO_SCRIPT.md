@@ -28,8 +28,12 @@ Stay on **Overview**, then open **Compare models**.
 - Every decider beat holding the tokens and a passive LP, and stayed inside the 3% weekly loss budget (no held-out
   week lost money against hold).
 - Be honest about noise: one week is one observation. The repeated Gemini passes show run-to-run spread (week B:
-  +$22 on one pass, +$33 on another). That is why the continuous 13-week HOLDOUT-2 run exists (see Compare, window
-  "HOLDOUT-2 (13 weeks, continuous)", when it has finished).
+  +$22 on one pass, +$33 on another). That is why there is a continuous 13-week HOLDOUT-2 run: open Compare, window
+  "HOLDOUT-2 (13 weeks, continuous)".
+- Gemini 4 Hydrogen: **+$203.08 vs hold** over 89 held-out days. Engine alone: +$114.16. Passive LP: +$129.98.
+  The worst rolling week was a 0.80% loss against the 3% budget. LLM cost: $5.52 for 418 sessions.
+- Say it plainly: the naive incentive farmer earned more (+$374.58). It concentrates where the agent's risk budget
+  and mandate refuse to go. The LLM closed a third of that gap compared with the engine alone.
 
 ## 1:45 to 3:15, one decision, end to end (Run explorer)
 

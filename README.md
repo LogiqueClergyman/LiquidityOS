@@ -20,6 +20,25 @@ The app is static and draws every chart in the browser from exported JSON (`app/
 `scripts/deploy-pages.sh`. Served by the local API (`npm run api`, then http://127.0.0.1:8787/), the same app also
 shows live stats and the owner config (`GET/PUT /api/agent-config`, control token, server-side hard limits).
 
+### Results at a glance (REPLAY, USD excess vs holding the initial tokens; $2,000 pot)
+
+| Window | Engine only | Nemotron 3.5 Super | Gemini 4 Hydrogen | Naive farmer | Unmanaged LP |
+|---|---|---|---|---|---|
+| **HOLDOUT-2, 13 weeks continuous** (held out) | +114.16 | (not run) | **+203.08** | +374.58 | +129.98 |
+| Held-out week A | +35.84 | +31.98 | +37.01 / +35.84 (2 passes) | +33.50 | +24.18 |
+| Held-out week B | +32.60 | +32.60 | +22.26 / +32.60 (2 passes) | +30.47 | +28.98 |
+| Development week (in-sample for the prompt) | −101.55 | −92.58 | −96.34 | +28.14 | −107.90 |
+
+- Over 13 held-out weeks the Gemini agent beat the engine alone by $88.92 and the passive LP by $73.10. It kept
+  the worst rolling week to a 0.80% loss against the 3% budget, across 418 sessions (35 executed) and 33 deviations
+  from the engine's pick. Its LLM cost was $5.52 on the Gemini Flex tier, with 198 slow or refused Flex requests
+  re-sent on the standard tier and 0 unrecovered.
+- The naive farmer, which re-centres in the LARI incentive pool, earned more in these windows. LARI emissions were
+  high and SAUCE/HBAR did not crash. The agent's risk budget and mandate refuse that concentration by design. The
+  LLM closed part of the gap: −$171.50 for Gemini against −$260.42 for the engine alone.
+- One week is one observation: repeated passes of the same frozen configuration differ (week B: +22.26 vs +32.60).
+  Full tables, attribution and process metrics are in `AGENT_RESULTS.md` and in the web app.
+
 > **Labels used everywhere (README, dashboard, logs):**
 > **LIVE TESTNET** = real Hedera testnet transactions; their values are economically meaningless.
 > **MAINNET SHADOW (PAPER)** = the $2,000 paper book, valued in USD on live mainnet data.

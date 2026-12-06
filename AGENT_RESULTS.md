@@ -193,7 +193,7 @@ Prompt iterations on DEV_WEEK (development window; HOLDOUT-2 weeks were run only
 
 ## 6. LLM agent (decider `agent`): commands and cost
 
-**Status:** 8 completed LLM replay run(s); the one-week results are in §5. Every LLM command prints the estimated sessions and cost first, refuses without a configured provider and needs `--yes`. Budget: per replay day and per run on the LOOP clock (`AgentRunBudget`; defaults $5/replay day, $60/run; `--daily-cap`, `--cap`).
+**Status:** 9 completed LLM replay run(s); the one-week results are in §5. Every LLM command prints the estimated sessions and cost first, refuses without a configured provider and needs `--yes`. Budget: per replay day and per run on the LOOP clock (`AgentRunBudget`; defaults $5/replay day, $60/run; `--daily-cap`, `--cap`).
 
 Commands (in this order; one-week windows, at most one heavy process at a time, 4 GB RSS watchdog):
 
