@@ -1,7 +1,7 @@
 {
  "version": 1,
- "generatedAt": "2026-12-06T10:41:27.285Z",
- "gitCommit": "34c73e4",
+ "generatedAt": "2026-12-06T16:07:11.842Z",
+ "gitCommit": "123e14c",
  "title": "LiquidityOS — an autonomous LLM liquidity agent on Hedera",
  "disclaimer": "REPLAY numbers are simulated on historical Hedera mainnet data with the live agent loop and no lookahead; TESTNET numbers are real Hedera testnet transactions mirroring a $2,000 paper pot. None of these numbers are profit or a forecast.",
  "windows": [
@@ -796,6 +796,58 @@
    "file": "runs/holdout2-agent-claude-sonnet-5-5-wA.json"
   },
   {
+   "runId": "holdout2-agent-claude-sonnet-5-5",
+   "kind": "replay",
+   "decider": "agent",
+   "model": "claude-sonnet-5-5",
+   "provider": "anthropic",
+   "window": "holdout2",
+   "start": 1772928000,
+   "end": 1780617600,
+   "days": 89,
+   "pass": 0,
+   "status": "done",
+   "promptVersion": "83550d8d",
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 1998.32,
+   "navEndUsd": 2081.45,
+   "excessVsHoldUsd": 201.78,
+   "excessVsUnmanagedUsd": 71.8,
+   "vsFarmerUsd": -172.79,
+   "worstWeekPct": 0.54,
+   "attribution": {
+    "feesUsd": 41.31,
+    "incentivesUsd": 206.93,
+    "stakingUsd": 2.76,
+    "costsUsd": 36.63
+   },
+   "sessions": 422,
+   "executed": 40,
+   "ruleFires": 13,
+   "deviating": 41,
+   "agreeing": 381,
+   "rejections": 12,
+   "forcedHolds": 1,
+   "llmCostUsd": 6.0991,
+   "tokens": {
+    "input": 2418,
+    "output": 239506,
+    "cacheRead": 10704144
+   },
+   "requestStats": {
+    "requests": 787,
+    "failedAttempts": 0,
+    "retries": 0,
+    "unrecovered": 0,
+    "byCause": {},
+    "waitMs": 0,
+    "tierFallbacks": 0
+   },
+   "runtimeSec": 7167.34,
+   "file": "runs/holdout2-agent-claude-sonnet-5-5.json"
+  },
+  {
    "runId": "holdout2-agent-claude-opus-5-5-wA",
    "kind": "replay",
    "decider": "agent",
@@ -1056,6 +1108,154 @@
    "file": "runs/holdout2-agent-claude-opus-5-5-wB-r1.json"
   },
   {
+   "runId": "agent-dev-dev_week-claude-opus-5-5-r1",
+   "kind": "replay",
+   "decider": "agent",
+   "model": "claude-opus-5-5",
+   "provider": "anthropic",
+   "window": "dev_week",
+   "start": 1794960000,
+   "end": 1795564800,
+   "days": 7,
+   "pass": 1,
+   "status": "done",
+   "promptVersion": "83550d8d",
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 2000,
+   "navEndUsd": 1858.72,
+   "excessVsHoldUsd": -8.81,
+   "excessVsUnmanagedUsd": 99.09,
+   "vsFarmerUsd": -36.95,
+   "worstWeekPct": 0.44,
+   "attribution": {
+    "feesUsd": 7.62,
+    "incentivesUsd": 24.77,
+    "stakingUsd": 0.2,
+    "costsUsd": 6.44
+   },
+   "sessions": 37,
+   "executed": 5,
+   "ruleFires": 3,
+   "deviating": 8,
+   "agreeing": 29,
+   "rejections": 6,
+   "forcedHolds": 0,
+   "llmCostUsd": 1.7482,
+   "tokens": {
+    "input": 238,
+    "output": 42205,
+    "cacheRead": 1144435
+   },
+   "requestStats": {
+    "requests": 82,
+    "failedAttempts": 0,
+    "retries": 0,
+    "unrecovered": 0,
+    "byCause": {},
+    "waitMs": 0,
+    "tierFallbacks": 0
+   },
+   "runtimeSec": 773.81,
+   "file": "runs/agent-dev-dev_week-claude-opus-5-5-r1.json"
+  },
+  {
+   "runId": "agent-dev-dev_week-claude-sonnet-5-5",
+   "kind": "replay",
+   "decider": "agent",
+   "model": "claude-sonnet-5-5",
+   "provider": "anthropic",
+   "window": "dev_week",
+   "start": 1794960000,
+   "end": 1795564800,
+   "days": 7,
+   "pass": 0,
+   "status": "done",
+   "promptVersion": "83550d8d",
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 2000,
+   "navEndUsd": 1769.34,
+   "excessVsHoldUsd": -98.2,
+   "excessVsUnmanagedUsd": 9.7,
+   "vsFarmerUsd": -126.34,
+   "worstWeekPct": 4.91,
+   "attribution": {
+    "feesUsd": 10.85,
+    "incentivesUsd": 17.16,
+    "stakingUsd": 0.37,
+    "costsUsd": 5.06
+   },
+   "sessions": 35,
+   "executed": 3,
+   "ruleFires": 2,
+   "deviating": 1,
+   "agreeing": 34,
+   "rejections": 0,
+   "forcedHolds": 0,
+   "llmCostUsd": 0.6991,
+   "tokens": {
+    "input": 276,
+    "output": 29539,
+    "cacheRead": 1438024
+   },
+   "requestStats": {
+    "requests": 103,
+    "failedAttempts": 0,
+    "retries": 0,
+    "unrecovered": 0,
+    "byCause": {},
+    "waitMs": 0,
+    "tierFallbacks": 0
+   },
+   "runtimeSec": 644.94,
+   "file": "runs/agent-dev-dev_week-claude-sonnet-5-5.json"
+  },
+  {
+   "runId": "live-agent-agent-1796552842",
+   "kind": "live",
+   "decider": "agent",
+   "model": "claude-opus-5-5",
+   "provider": "anthropic",
+   "window": "live",
+   "start": 1796552842,
+   "end": 1796570842,
+   "days": 0.21,
+   "pass": 0,
+   "status": "running",
+   "promptVersion": null,
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 2000,
+   "navEndUsd": 2054.59,
+   "excessVsHoldUsd": 6.33,
+   "excessVsUnmanagedUsd": 25.67,
+   "vsFarmerUsd": null,
+   "worstWeekPct": null,
+   "attribution": {
+    "feesUsd": 0,
+    "incentivesUsd": 0,
+    "stakingUsd": 0,
+    "costsUsd": 0
+   },
+   "sessions": 4,
+   "executed": 1,
+   "ruleFires": 0,
+   "deviating": 2,
+   "agreeing": 2,
+   "rejections": 0,
+   "forcedHolds": 0,
+   "llmCostUsd": 0,
+   "tokens": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0
+   },
+   "requestStats": null,
+   "runtimeSec": null,
+   "file": "runs/live-agent-agent-1796552842.json"
+  },
+  {
    "runId": "live-agent-agent-1796546400",
    "kind": "live",
    "decider": "agent",
@@ -1195,11 +1395,62 @@
   "hcsTopic": "0.0.11735401",
   "receipts": [
    {
+    "seq": 48,
+    "runId": "live-agent-agent-1796552842",
+    "ts": 1796570842,
+    "label": "HOLD · PASS · NAV $2054.59",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796570991.787514023"
+    ]
+   },
+   {
+    "seq": 47,
+    "runId": "live-agent-agent-1796552842",
+    "ts": 1796567242,
+    "label": "HOLD · PASS · NAV $2026.09",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796567367.410805956"
+    ]
+   },
+   {
+    "seq": 46,
+    "runId": "live-agent-agent-1796552842",
+    "ts": 1796563643,
+    "label": "HOLD · PASS · NAV $2034.15",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796563787.659954876"
+    ]
+   },
+   {
+    "seq": 45,
+    "runId": "live-agent-agent-1796552842",
+    "ts": 1796560043,
+    "label": "HOLD · REJECT:MIRROR_LAG · NAV $2017.33",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796560263.614156786"
+    ]
+   },
+   {
+    "seq": 44,
+    "runId": "live-agent-agent-1796552842",
+    "ts": 1796556443,
+    "label": "PROPOSE (executed on testnet) · COSIGN:AUTO · NAV $1994.40",
+    "verified": "30/30",
+    "txIds": [
+     "0.0.11735398@1796556649.912413085",
+     "#6:f0b909a2c92d0a458205763cbab2ab48"
+    ]
+   },
+   {
     "seq": 43,
     "runId": "live-agent-agent-1796552842",
     "ts": 1796552842,
     "label": "PROPOSE (executed on testnet) · PASS · NAV $2000.00",
-    "verified": null,
+    "verified": "26/26",
     "txIds": [
      "0.0.11735398@1796553033.879352222",
      "0.0.11735398@1796553025.129132975",
