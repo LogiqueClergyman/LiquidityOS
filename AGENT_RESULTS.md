@@ -21,8 +21,8 @@ History needed for HOLDOUT-2: 2026-03-01 (data floor) → 2026-06-12 (day-7 grad
 - swaps v2:9: from 2026-02-28, 617145 in the span.
 - V1 snapshots v1:156 (daily reserves, LP supply, farm stake): from 2026-03-01, 103 in the span.
 - V1 snapshots v1:160 (daily reserves, LP supply, farm stake): from 2026-03-01, 103 in the span.
-- incentives v1:156 v1farm: 2026-03-01 → 2026-12-05 (exact).
-- incentives v1:160 v1farm: 2026-03-01 → 2026-12-05 (exact).
+- incentives v1:156 v1farm: 2026-03-01 → 2026-12-06 (exact).
+- incentives v1:160 v1farm: 2026-03-01 → 2026-12-06 (exact).
 - incentives v2:2 lari: 2026-02-23 → 2026-12-14 (exact).
 - incentives v2:9 lari: 2026-02-23 → 2026-12-14 (exact).
 - staking (data/cache/staking): measured staking periods start 2026-06-17 — **does not reach back to March**: HOLDOUT-2 uses the documented constant fallback (src/earn/staking.ts DEFAULT_STAKING_RATE = 4967 tinybar/HBAR/day ≈ 1.81%/yr, quality 'assumed') for idle-HBAR staking. Staking is ≈ $0.04/day on the $2,000 pot, so the fallback moves results by cents.
@@ -75,11 +75,14 @@ Runs: `holdout2-earn10-engine-only`, `holdout2-base-engine-only`; runtimes base 
 
 Full-window LLM replays were cut for time (the replay process grows ≈ 0.15 GB per simulated day on this machine; research/17 budget). The LLM agent is run on single weeks instead: one development week inside VALIDATE and two HOLDOUT-2 weeks pre-registered on 2026-12-06 before any LLM run, each next to the engine-1.1 decider on the same week (same pot, data, triggers, ledger and costs). One week is ~1 independent observation: these tables show process and direction, not statistical significance.
 
+Protocol: the prompt was tuned on DEV_WEEK only and frozen (config/frozen-agent-params.json) before the first HOLDOUT-2 LLM run; HOLDOUT-2 weeks then get several passes of that same frozen configuration (owner decision 2026-12-06) to measure run-to-run consistency — no change between passes. The engine-only weekly runs predate the last refreezes, which changed only LLM settings (session token limits, prompt), not the engine. Development model: NVIDIA Nemotron 3.5 Super on build.nvidia.com trial credits (cost reported as $0).
+
 ### DEV_WEEK 2026-11-18 → 2026-11-25 (inside VALIDATE; development, prompt fixes allowed)
 
 | Strategy | Excess vs hold $ | vs unmanaged $ | vs naive farmer $ | Fees $ | Incentives $ | Staking $ | Costs $ | Price effect $ | Moves | Worst realized week (budget 3%) |
 |---|---|---|---|---|---|---|---|---|---|---|
 | **engine-1.1** (decider `engine`) | -101.55 | +6.35 | -129.69 | 10.46 | 17.10 | 0.37 | 6.65 | -122.83 | 4 switches, 4 rule fires (4 re-centres, 0 exits) | -5.08% (−$101.55); 1 of 1 weeks beyond budget |
+| **LLM agent** `nvidia/nemotron-3.5-super-vl-120b-a12b` | -92.58 | +15.31 | -120.72 | 10.99 | 16.63 | 0.36 | 2.71 | -117.86 | 3 switches, 0 rule fires; 40 sessions, LLM $0 (NVIDIA trial credits) | -4.63% (−$92.58); 1 of 1 weeks beyond budget |
 | hold (initial tokens) | +0.00 | +107.90 | -28.14 | 0.00 | 0.00 | 0.00 | 0.00 | +0.00 | 0 re-centres | 0.00% ($0.00); 0 of 1 weeks beyond budget |
 | naive farmer pool 2 ±1% (25%) | +28.14 | +136.04 | +0.00 | 6.64 | 30.60 | 0.14 | 4.55 | -4.70 | 3 re-centres | 1.47% ($29.32); 0 of 1 weeks beyond budget |
 | unmanaged ±5% (D1 pot) | -107.90 | +0.00 | -136.04 | 8.27 | 0.00 | 0.00 | 0.00 | -116.17 | 0 re-centres | -5.39% (−$107.90); 1 of 1 weeks beyond budget |
@@ -88,38 +91,96 @@ Full-window LLM replays were cut for time (the replay process grows ≈ 0.15 GB 
 - Run `agent-engine-dev_week` (7.0 d, 198 cycle rows, runtime 5 min): 35 sessions (HEARTBEAT 22, LARGE_MOVE 6, RULE_EXPIRING 2, SWITCH 2, MANDATE_DRIFT 1, OUT_OF_RANGE 1, RULE_EXPIRED 1); decisions HOLD 31, PROPOSE:executed 4; 4 standing-rule fires executed (4 re-centres, 0 exits), 0 blocked; co-sign required 4× (replay: assumed granted, counted).
 - Graded: 78 grades (day 1 + day 7). Mean regret vs best of {chosen, engine, HOLD}: day 1 $0.70, day 7 $6.16.
 - Forecast calibration of executed decisions (PIT of the realized excess in the simulated distribution): day 1 n=4, mean PIT 0.417, in [p05, p95] 100%; day 7 n=4, mean PIT 0.103, in [p05, p95] 50%, below p05 50%. Pooled day-7 realized / forecast: fees 0.236, incentives 0.222.
+- Run `agent-dev-dev_week-nvidia-nemotron-3.5-super-vl-120b-a12b` (7.0 d, 184 cycle rows, runtime 1.4 h): 40 sessions (HEARTBEAT 22, SWITCH 9, LARGE_MOVE 4, RULE_EXPIRING 2, MANDATE_DRIFT 1, OUT_OF_RANGE 1, NEAR_TIE 1, RULE_EXPIRED 1); decisions HOLD 37, PROPOSE:executed 3; 0 standing-rule fires executed (0 re-centres, 0 exits), 0 blocked; co-sign required 2× (replay: assumed granted, counted).
+- Graded: 80 grades (day 1 + day 7). Mean regret vs best of {chosen, engine, HOLD}: day 1 $0.33, day 7 $3.54.
+- Forecast calibration of executed decisions (PIT of the realized excess in the simulated distribution): day 1 n=3, mean PIT 0.545, in [p05, p95] 100%; day 7 n=3, mean PIT 0.077, in [p05, p95] 33%, below p05 67%. Pooled day-7 realized / forecast: fees 0.307, incentives 0.228.
+- Process: requests/session 4.35 (p95 8.00), tool calls/session 4.35 (p95 8.00); tools {"submit_decision":47,"evaluate_target":126,"simulate_policy":1}; validation rejections {"CITATION":1,"SCHEMA":7} (first attempt 17.5%); forced HOLDs {"REJECTED":1}; nudges 0.
+- Deviations from the engine choice: 7 of 40 sessions ({"agree":33,"agent-hold-engine-act":7}); realized value (chosen − engine choice, same path) day 7 $17.79 (90% block-bootstrap CI over weeks –), day 1 $8.79.
+- Cost: $0 (NVIDIA trial credits), tokens in 517365 / out 564513 / cache read 1608656 / write 0, cache-hit share 75.7%; prompt 83550d8dcb76.
 
 ### HOLDOUT-2 week A 2026-04-05 → 2026-04-12 (pre-registered; each configuration run once)
 
 | Strategy | Excess vs hold $ | vs unmanaged $ | vs naive farmer $ | Fees $ | Incentives $ | Staking $ | Costs $ | Price effect $ | Moves | Worst realized week (budget 3%) |
 |---|---|---|---|---|---|---|---|---|---|---|
 | **engine-1.1** (decider `engine`) | +35.84 | +11.66 | +2.34 | 4.69 | 33.04 | 0.17 | 2.60 | +0.54 | 2 switches, 1 rule fires (1 re-centres, 0 exits) | 1.86% ($37.15); 0 of 1 weeks beyond budget |
+| **LLM agent** `gemini-4-hydrogen` pass 1 | +37.01 | +12.83 | +3.52 | 5.93 | 33.32 | 0.11 | 2.87 | +0.52 | 2 switches, 1 rule fires; 32 sessions, LLM $0.54 | 1.92% ($38.32); 0 of 1 weeks beyond budget |
+| **LLM agent** `gemini-4-hydrogen` pass 2 | +35.84 | +11.66 | +2.34 | 4.69 | 33.04 | 0.17 | 2.60 | +0.54 | 2 switches, 1 rule fires; 32 sessions, LLM $0.60 | 1.86% ($37.15); 0 of 1 weeks beyond budget |
+| **LLM agent** `nvidia/nemotron-3.5-super-vl-120b-a12b` | +31.98 | +7.80 | -1.51 | 4.38 | 30.30 | 0.18 | 3.38 | +0.50 | 3 switches, 1 rule fires; 33 sessions, LLM $0 (NVIDIA trial credits) | 1.67% ($33.30); 0 of 1 weeks beyond budget |
 | hold (initial tokens) | +0.00 | -24.18 | -33.49 | 0.00 | 0.00 | 0.00 | 0.00 | +0.00 | 0 re-centres | 0.00% ($0.00); 0 of 1 weeks beyond budget |
 | naive farmer pool 2 ±1% (25%) | +33.49 | +9.31 | +0.00 | 5.63 | 29.49 | 0.17 | 2.62 | +0.82 | 1 re-centres | 1.74% ($34.84); 0 of 1 weeks beyond budget |
 | unmanaged ±5% (D1 pot) | +24.18 | +0.00 | -9.31 | 25.28 | 0.00 | 0.00 | 0.00 | -1.10 | 0 re-centres | 1.21% ($24.18); 0 of 1 weeks beyond budget |
 | static pool 2 ±1% (25%) | +17.79 | -6.39 | -15.70 | 3.87 | 13.86 | 0.17 | 1.35 | +1.24 | 0 re-centres | 0.96% ($19.14); 0 of 1 weeks beyond budget |
 
+- Consistency of `gemini-4-hydrogen` over 2 passes of the same frozen configuration: excess vs hold +36.42 ± 0.83 (mean ± sd), engine-1.1 +35.84; identical sessions (same snapshot in every pass) 0, decision flips 0. Passes diverge after the first differing executed decision (the pot differs), so later sessions are not comparable one to one.
 - Run `holdout2-engine-1.1-balanced-wA` (7.0 d, 177 cycle rows, runtime 6 min): 32 sessions (HEARTBEAT 24, LARGE_MOVE 3, SWITCH 2, RULE_EXPIRING 2, EPOCH_CHANGE 1, RULE_EXPIRED 1); decisions PROPOSE:executed 2, HOLD 30; 1 standing-rule fires executed (1 re-centres, 0 exits), 0 blocked; co-sign required 2× (replay: assumed granted, counted).
 - Graded: 66 grades (day 1 + day 7). Mean regret vs best of {chosen, engine, HOLD}: day 1 $0.11, day 7 $3.16.
 - Forecast calibration of executed decisions (PIT of the realized excess in the simulated distribution): day 1 n=2, mean PIT 0.456, in [p05, p95] 100%; day 7 n=2, mean PIT 0.026, in [p05, p95] 50%, below p05 50%. Pooled day-7 realized / forecast: fees 0.532, incentives 0.278.
+- Run `holdout2-agent-gemini-4-hydrogen-wA` (7.0 d, 177 cycle rows, runtime 10 min): 32 sessions (HEARTBEAT 24, LARGE_MOVE 3, SWITCH 2, RULE_EXPIRING 2, EPOCH_CHANGE 1, RULE_EXPIRED 1); decisions PROPOSE:executed 2, HOLD 30; 1 standing-rule fires executed (1 re-centres, 0 exits), 0 blocked; co-sign required 2× (replay: assumed granted, counted).
+- Graded: 66 grades (day 1 + day 7). Mean regret vs best of {chosen, engine, HOLD}: day 1 $0.11, day 7 $3.16.
+- Forecast calibration of executed decisions (PIT of the realized excess in the simulated distribution): day 1 n=2, mean PIT 0.472, in [p05, p95] 100%; day 7 n=2, mean PIT 0.002, in [p05, p95] 0%, below p05 100%. Pooled day-7 realized / forecast: fees 0.669, incentives 0.285.
+- Process: requests/session 1.44 (p95 3.00), tool calls/session 1.63 (p95 4.00); tools {"evaluate_target":17,"submit_decision":32,"vol_forecasts":2,"simulate_policy":1}; validation rejections {} (first attempt 0.0%); forced HOLDs {}; nudges 0.
+- Deviations from the engine choice: 1 of 32 sessions ({"agree":31,"different-target":1}); realized value (chosen − engine choice, same path) day 7 $1.77 (90% block-bootstrap CI over weeks –), day 1 $0.11.
+- Cost: $0.5382 ($0.0168/session), tokens in 312835 / out 7394 / cache read 180127 / write 0, cache-hit share 36.5%; prompt 83550d8dcb76.
+- Run `holdout2-agent-gemini-4-hydrogen-wA-r1` (7.0 d, 177 cycle rows, runtime 11 min): 32 sessions (HEARTBEAT 24, LARGE_MOVE 3, SWITCH 2, RULE_EXPIRING 2, EPOCH_CHANGE 1, RULE_EXPIRED 1); decisions PROPOSE:executed 2, HOLD 30; 1 standing-rule fires executed (1 re-centres, 0 exits), 0 blocked; co-sign required 2× (replay: assumed granted, counted).
+- Graded: 66 grades (day 1 + day 7). Mean regret vs best of {chosen, engine, HOLD}: day 1 $0.11, day 7 $3.16.
+- Forecast calibration of executed decisions (PIT of the realized excess in the simulated distribution): day 1 n=2, mean PIT 0.464, in [p05, p95] 100%; day 7 n=2, mean PIT 0.034, in [p05, p95] 0%, below p05 100%. Pooled day-7 realized / forecast: fees 0.539, incentives 0.279.
+- Process: requests/session 1.44 (p95 3.00), tool calls/session 1.72 (p95 5.00); tools {"simulate_policy":3,"evaluate_target":19,"submit_decision":32,"quick_check":1}; validation rejections {} (first attempt 0.0%); forced HOLDs {}; nudges 0.
+- Deviations from the engine choice: 0 of 32 sessions ({"agree":32}); realized value (chosen − engine choice, same path) day 7 $0.00 (90% block-bootstrap CI over weeks –), day 1 $0.00.
+- Cost: $0.6008 ($0.0188/session), tokens in 348319 / out 8981 / cache read 146059 / write 0, cache-hit share 29.5%; prompt 83550d8dcb76.
+- Run `holdout2-agent-nvidia-nemotron-3.5-super-vl-120b-a12b-wA` (7.0 d, 178 cycle rows, runtime 30 min): 33 sessions (HEARTBEAT 24, RULE_EXPIRING 3, LARGE_MOVE 3, SWITCH 2, EPOCH_CHANGE 1, RULE_EXPIRED 1); decisions PROPOSE:executed 3, HOLD 30; 1 standing-rule fires executed (1 re-centres, 0 exits), 0 blocked; co-sign required 3× (replay: assumed granted, counted).
+- Graded: 68 grades (day 1 + day 7). Mean regret vs best of {chosen, engine, HOLD}: day 1 $0.19, day 7 $5.51.
+- Forecast calibration of executed decisions (PIT of the realized excess in the simulated distribution): day 1 n=3, mean PIT 0.634, in [p05, p95] 67%; day 7 n=3, mean PIT 0.148, in [p05, p95] 67%, below p05 33%. Pooled day-7 realized / forecast: fees 0.482, incentives 0.340.
+- Process: requests/session 1.88 (p95 7.00), tool calls/session 1.88 (p95 7.00); tools {"evaluate_target":25,"submit_decision":34,"quick_check":1,"capacity":1,"simulate_policy":1}; validation rejections {"CITATION":1} (first attempt 3.0%); forced HOLDs {}; nudges 0.
+- Deviations from the engine choice: 1 of 33 sessions ({"agree":32,"agent-act-engine-hold":1}); realized value (chosen − engine choice, same path) day 7 $-3.82 (90% block-bootstrap CI over weeks –), day 1 $-2.27.
+- Cost: $0 (NVIDIA trial credits), tokens in 176053 / out 186339 / cache read 555008 / write 0, cache-hit share 75.9%; prompt 83550d8dcb76.
 
 ### HOLDOUT-2 week B 2026-05-10 → 2026-05-17 (pre-registered; each configuration run once)
 
 | Strategy | Excess vs hold $ | vs unmanaged $ | vs naive farmer $ | Fees $ | Incentives $ | Staking $ | Costs $ | Price effect $ | Moves | Worst realized week (budget 3%) |
 |---|---|---|---|---|---|---|---|---|---|---|
 | **engine-1.1** (decider `engine`) | +32.60 | +3.62 | +2.13 | 4.48 | 28.37 | 0.16 | 2.94 | +2.52 | 1 switches, 1 rule fires (1 re-centres, 0 exits) | 1.71% ($34.23); 0 of 1 weeks beyond budget |
+| **LLM agent** `gemini-4-hydrogen` pass 1 | +22.26 | -6.71 | -8.21 | 3.67 | 22.70 | 0.18 | 6.36 | +2.07 | 5 switches, 1 rule fires; 32 sessions, LLM $0.60 | 1.20% ($23.89); 0 of 1 weeks beyond budget |
+| **LLM agent** `gemini-4-hydrogen` pass 2 | +32.60 | +3.62 | +2.13 | 4.48 | 28.37 | 0.16 | 2.94 | +2.52 | 1 switches, 1 rule fires; 30 sessions, LLM $0.54 | 1.71% ($34.23); 0 of 1 weeks beyond budget |
+| **LLM agent** `nvidia/nemotron-3.5-super-vl-120b-a12b` | +32.60 | +3.62 | +2.13 | 4.48 | 28.37 | 0.16 | 2.94 | +2.52 | 1 switches, 1 rule fires; 30 sessions, LLM $0 (NVIDIA trial credits) | 1.71% ($34.23); 0 of 1 weeks beyond budget |
 | hold (initial tokens) | +0.00 | -28.97 | -30.47 | 0.00 | 0.00 | 0.00 | 0.00 | +0.00 | 0 re-centres | 0.00% ($0.00); 0 of 1 weeks beyond budget |
 | naive farmer pool 2 ±1% (25%) | +30.47 | +1.49 | +0.00 | 4.72 | 26.11 | 0.17 | 2.72 | +2.19 | 1 re-centres | 1.59% ($31.86); 0 of 1 weeks beyond budget |
 | unmanaged ±5% (D1 pot) | +28.97 | +0.00 | -1.49 | 31.91 | 0.00 | 0.00 | 0.00 | -2.94 | 0 re-centres | 1.45% ($28.97); 0 of 1 weeks beyond budget |
 | static pool 2 ±1% (25%) | +5.20 | -23.78 | -25.27 | 0.56 | 4.62 | 0.16 | 1.39 | +1.24 | 0 re-centres | 0.33% ($6.59); 0 of 1 weeks beyond budget |
 
+- Consistency of `gemini-4-hydrogen` over 2 passes of the same frozen configuration: excess vs hold +27.43 ± 7.31 (mean ± sd), engine-1.1 +32.60; identical sessions (same snapshot in every pass) 0, decision flips 0. Passes diverge after the first differing executed decision (the pot differs), so later sessions are not comparable one to one.
 - Run `holdout2-engine-1.1-balanced-wB` (7.0 d, 196 cycle rows, runtime 5 min): 30 sessions (HEARTBEAT 27, LARGE_MOVE 2, SWITCH 1, RULE_EXPIRING 1); decisions PROPOSE:executed 1, HOLD 29; 1 standing-rule fires executed (1 re-centres, 0 exits), 0 blocked; co-sign required 2× (replay: assumed granted, counted).
 - Graded: 62 grades (day 1 + day 7). Mean regret vs best of {chosen, engine, HOLD}: day 1 $0.02, day 7 $3.93.
 - Forecast calibration of executed decisions (PIT of the realized excess in the simulated distribution): day 1 n=1, mean PIT 1.000, in [p05, p95] 0%; day 7 n=1, mean PIT 0.000, in [p05, p95] 0%, below p05 100%. Pooled day-7 realized / forecast: fees 0.805, incentives 0.222.
+- Run `holdout2-agent-gemini-4-hydrogen-wB` (7.0 d, 198 cycle rows, runtime 11 min): 32 sessions (HEARTBEAT 27, RULE_EXPIRING 3, LARGE_MOVE 2, SWITCH 1); decisions PROPOSE:executed 5, HOLD 27; 1 standing-rule fires executed (1 re-centres, 0 exits), 0 blocked; co-sign required 6× (replay: assumed granted, counted).
+- Graded: 66 grades (day 1 + day 7). Mean regret vs best of {chosen, engine, HOLD}: day 1 $0.21, day 7 $14.64.
+- Forecast calibration of executed decisions (PIT of the realized excess in the simulated distribution): day 1 n=5, mean PIT 0.534, in [p05, p95] 80%; day 7 n=5, mean PIT 0.000, in [p05, p95] 0%, below p05 100%. Pooled day-7 realized / forecast: fees 0.341, incentives 0.179.
+- Process: requests/session 1.41 (p95 4.00), tool calls/session 1.56 (p95 4.00); tools {"evaluate_target":14,"submit_decision":33,"simulate_policy":3}; validation rejections {"CITATION":1} (first attempt 3.1%); forced HOLDs {}; nudges 0.
+- Deviations from the engine choice: 4 of 32 sessions ({"agree":28,"agent-act-engine-hold":3,"different-target":1}); realized value (chosen − engine choice, same path) day 7 $-2.21 (90% block-bootstrap CI over weeks [-10.63, 6.21]), day 1 $-0.87.
+- Cost: $0.5953 ($0.0186/session), tokens in 348485 / out 8292 / cache read 138221 / write 0, cache-hit share 28.4%; prompt 83550d8dcb76.
+- Run `holdout2-agent-gemini-4-hydrogen-wB-r1` (7.0 d, 196 cycle rows, runtime 10 min): 30 sessions (HEARTBEAT 27, LARGE_MOVE 2, SWITCH 1, RULE_EXPIRING 1); decisions PROPOSE:executed 1, HOLD 29; 1 standing-rule fires executed (1 re-centres, 0 exits), 0 blocked; co-sign required 2× (replay: assumed granted, counted).
+- Graded: 62 grades (day 1 + day 7). Mean regret vs best of {chosen, engine, HOLD}: day 1 $0.02, day 7 $3.93.
+- Forecast calibration of executed decisions (PIT of the realized excess in the simulated distribution): day 1 n=1, mean PIT 1.000, in [p05, p95] 0%; day 7 n=1, mean PIT 0.000, in [p05, p95] 0%, below p05 100%. Pooled day-7 realized / forecast: fees 0.812, incentives 0.222.
+- Process: requests/session 1.27 (p95 3.00), tool calls/session 1.53 (p95 5.00); tools {"simulate_policy":1,"evaluate_target":12,"quick_check":1,"submit_decision":31,"vol_forecasts":1}; validation rejections {"POLICY":1} (first attempt 3.3%); forced HOLDs {}; nudges 0.
+- Deviations from the engine choice: 0 of 30 sessions ({"agree":30}); realized value (chosen − engine choice, same path) day 7 $0.00 (90% block-bootstrap CI over weeks –), day 1 $0.00.
+- Cost: $0.5444 ($0.0181/session), tokens in 323998 / out 6998 / cache read 78697 / write 0, cache-hit share 19.5%; prompt 83550d8dcb76.
+- Run `holdout2-agent-nvidia-nemotron-3.5-super-vl-120b-a12b-wB` (7.0 d, 196 cycle rows, runtime 23 min): 30 sessions (HEARTBEAT 27, LARGE_MOVE 2, SWITCH 1, RULE_EXPIRING 1); decisions PROPOSE:executed 1, HOLD 29; 1 standing-rule fires executed (1 re-centres, 0 exits), 0 blocked; co-sign required 2× (replay: assumed granted, counted).
+- Graded: 62 grades (day 1 + day 7). Mean regret vs best of {chosen, engine, HOLD}: day 1 $0.02, day 7 $3.93.
+- Forecast calibration of executed decisions (PIT of the realized excess in the simulated distribution): day 1 n=1, mean PIT 1.000, in [p05, p95] 0%; day 7 n=1, mean PIT 0.000, in [p05, p95] 0%, below p05 100%. Pooled day-7 realized / forecast: fees 0.813, incentives 0.222.
+- Process: requests/session 1.37 (p95 4.00), tool calls/session 1.37 (p95 4.00); tools {"simulate_policy":2,"evaluate_target":8,"submit_decision":30,"quick_check":1}; validation rejections {} (first attempt 0.0%); forced HOLDs {}; nudges 0.
+- Deviations from the engine choice: 0 of 30 sessions ({"agree":30}); realized value (chosen − engine choice, same path) day 7 $0.00 (90% block-bootstrap CI over weeks –), day 1 $0.00.
+- Cost: $0 (NVIDIA trial credits), tokens in 111673 / out 139055 / cache read 355552 / write 0, cache-hit share 76.1%; prompt 83550d8dcb76.
+
+Prompt iterations on DEV_WEEK (development window; HOLDOUT-2 weeks were run only after the prompt was frozen):
+
+| Prompt | Model | Sessions | Ends | Requests / session | Deviations from the engine | Executed | Excess vs hold $ | Note |
+|---|---|---|---|---|---|---|---|---|
+| `be4fe57f` | nvidia/nemotron-3.5-super-vl-120b-a12b | 12 (aborted) | {"HOLD_TRUNCATED":11,"HOLD":1} | 1 | – | 0 | – | 4,096-token request cap: the model reasons 2.5–4k tokens before its first call; limits raised to 16k / 40k |
+| `33a4337c` | nvidia/nemotron-3.5-super-vl-120b-a12b | 35 | {"HOLD":32,"ACCEPTED":3} | 1.23 | 0 | 3 | -98.46 | saved before the next prompt change |
+| `83550d8d` | nvidia/nemotron-3.5-super-vl-120b-a12b | 40 | {"HOLD":36,"ACCEPTED":3,"HOLD_REJECTED":1} | 4.35 | 7 | 3 | -92.58 | current (in §5) |
 
 ## 6. LLM agent (decider `agent`): commands and cost
 
-**Status: pending a key.** No LLM call was made. Every LLM command prints the estimated sessions and cost first, refuses without a configured provider (LLM_PROVIDER / key / base URL / model in `.env`, read through src/config/env.ts) and needs `--yes`. Budget: per replay day and per run on the LOOP clock (`AgentRunBudget`; defaults $5/replay day, $60/run; `--daily-cap`, `--cap`).
+**Status:** 7 completed LLM replay run(s); the one-week results are in §5. Every LLM command prints the estimated sessions and cost first, refuses without a configured provider and needs `--yes`. Budget: per replay day and per run on the LOOP clock (`AgentRunBudget`; defaults $5/replay day, $60/run; `--daily-cap`, `--cap`).
 
 Commands (in this order; one-week windows, at most one heavy process at a time, 4 GB RSS watchdog):
 
@@ -139,15 +200,15 @@ Session counts: VALIDATE ≈ 155 (no engine-decider run: heartbeat floor 4/day +
 
 | Model | Sessions | $/session (typical) | Total $ |
 |---|---|---|---|
-| openai/gpt-6-luna | 150 | $0.0015 | $0.22 |
-| claude-haiku-5-5 | 150 | $0.0015 | $0.22 |
-| claude-sonnet-5-5 | 150 | $0.0332 | $4.98 |
+| openai/gpt-6-luna | 150 | $0.0015 | $0.23 |
+| claude-haiku-5-5 | 150 | $0.0015 | $0.23 |
+| claude-sonnet-5-5 | 150 | $0.0334 | $5.01 |
 | openai/gpt-6-luna | 155 | $0.0015 | $0.23 |
 | claude-haiku-5-5 | 155 | $0.0015 | $0.23 |
-| claude-sonnet-5-5 | 155 | $0.0332 | $5.15 |
-| openai/gpt-6-luna | 445 | $0.0015 | $0.66 |
-| claude-haiku-5-5 | 445 | $0.0015 | $0.66 |
-| claude-sonnet-5-5 | 445 | $0.0332 | $14.78 |
+| claude-sonnet-5-5 | 155 | $0.0334 | $5.17 |
+| openai/gpt-6-luna | 445 | $0.0015 | $0.67 |
+| claude-haiku-5-5 | 445 | $0.0015 | $0.67 |
+| claude-sonnet-5-5 | 445 | $0.0334 | $14.86 |
 
 Heavy sessions (8 requests incl. a rejection) cost ≈ 1.8× typical; the per-run cap bounds a runaway. Dev-model decisions are process / cost evidence only, not evidence about Claude (research/13 §9). The headline metric for the LLM runs is the realized value of the agent's deviations from the engine choice (day 7, paired on the same path) with the repeat-noise floor.
 
