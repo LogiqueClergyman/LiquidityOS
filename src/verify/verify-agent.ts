@@ -347,6 +347,21 @@ interface SessionRow {
   status: string;
 }
 
+/**
+ * Anthropic resends assistant content verbatim, so the next request's bytes depend on the key order of the response
+ * content (thinking: type, thinking, signature; tool inputs in the model's order). The stored `raw` is canonical JSON
+ * (sorted keys); the exact response body (`rawBody`) keeps the original order, so the replay resends that.
+ */
+function anthropicRawInOrder(provider: string, raw: unknown, rawBody: string | null): unknown {
+  if (provider !== 'anthropic' || !rawBody) return raw;
+  try {
+    const j = JSON.parse(rawBody) as { content?: unknown };
+    return Array.isArray(j.content) ? j.content : raw;
+  } catch {
+    return raw;
+  }
+}
+
 /** The serializer of the recorded provider (request bytes must match): scripted = canonicalLoopRequest; Anthropic /
  *  OpenAI-compatible = their own wire body built offline from the recorded model settings (no key, no network). */
 function replaySerializer(header: Extract<TranscriptRecord, { type: 'header' }>): { serialize?: (req: Parameters<ToolLoopProvider['send']>[0]) => string; note: string } {
@@ -469,7 +484,7 @@ async function sessionChecks(deps: VerifyDeps, c: CycleRow, r: ReceiptV2, d: Age
     const rec = records[st.idx];
     if (rec?.type !== 'response') continue;
     const a = parse<{ content: LoopBlock[]; raw: unknown; rawBody: string | null; latencyMs: number }>(st.args_json);
-    if (a) priv.responses.push({ n: rec.n, content: a.content, raw: a.raw, rawBody: a.rawBody, latencyMs: a.latencyMs });
+    if (a) priv.responses.push({ n: rec.n, content: a.content, raw: anthropicRawInOrder(header.provider, a.raw, a.rawBody), rawBody: a.rawBody, latencyMs: a.latencyMs });
   }
   const recorded = records.filter((x): x is Extract<TranscriptRecord, { type: 'request' }> => x.type === 'request').map((x) => x.bodyHash).filter((h) => h !== '');
   let script;
