@@ -1,0 +1,143 @@
+/* Charts: uPlot overrides, tooltip, legends, gauges, horizontal bars, waterfall, stacked share, mini bars. */
+
+.chart { position: relative; width: 100%; min-height: 60px; }
+.uplot { font-family: var(--font); width: 100% !important; }
+.uplot canvas { display: block; }
+.u-over { cursor: crosshair; }
+.u-select { background: rgba(179, 135, 232, 0.12); }
+.u-cursor-x { border-right: 1px solid rgba(255, 255, 255, 0.28) !important; }
+.u-cursor-y { display: none; }
+.u-cursor-pt { border-width: 2px !important; }
+
+/* uPlot legend → a quiet inline key */
+.uplot .u-legend {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 4px 18px;
+  margin-top: 12px;
+  font-size: 12px;
+  text-align: left;
+  color: var(--text-2);
+}
+.uplot .u-legend tbody,
+.uplot .u-legend tr { display: contents; }
+.uplot .u-legend .u-series { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; cursor: pointer; }
+.uplot .u-legend .u-series > * { padding: 0; }
+.uplot .u-legend th { font-weight: 400; display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); }
+.uplot .u-legend td { color: var(--text); font-variant-numeric: tabular-nums; font-weight: 500; }
+.uplot .u-legend .u-series:first-child th { color: var(--text-3); }
+.uplot .u-legend th::after,
+.uplot .u-legend .u-series th::after { content: '' !important; display: none; }
+.uplot .u-legend .u-series:first-child td { color: var(--text-3); font-weight: 400; }
+.uplot .u-legend .u-marker { width: 12px !important; height: 3px !important; border-radius: 2px; border: 0 !important; margin-right: 0; }
+.uplot .u-legend .u-off > * { opacity: 0.3; }
+.uplot .u-legend .u-value::before { content: ''; }
+
+/* floating tooltip (landing chart) */
+.chart-tip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 5;
+  pointer-events: none;
+  min-width: 190px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(28, 28, 33, 0.92);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+  font-size: 12px;
+  line-height: 1.35;
+  opacity: 0;
+  transition: opacity 0.15s var(--ease);
+}
+.chart-tip.on { opacity: 1; }
+.chart-tip .tt-time { color: var(--text-3); margin-bottom: 6px; font-size: 11px; }
+.chart-tip .tt-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
+.chart-tip .tt-row .sw { margin: 0; }
+.chart-tip .tt-row span { color: var(--text-2); flex: 1; white-space: nowrap; }
+.chart-tip .tt-row b { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* custom HTML legend */
+.chart-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 14px; font-size: 12px; color: var(--text-2); }
+.chart-legend span { display: inline-flex; align-items: center; white-space: nowrap; }
+.chart-legend b { color: var(--text); font-weight: 600; margin-left: 6px; font-variant-numeric: tabular-nums; }
+
+/* ── gauge: worst week vs budget ── */
+.gauge { min-width: 120px; }
+.g-track { position: relative; height: 6px; border-radius: 3px; background: var(--fill-2); overflow: visible; }
+.g-fill { position: absolute; inset: 0 auto 0 0; border-radius: 3px; background: #e5e5ea; }
+.gauge.warn .g-fill { background: var(--warn); }
+.gauge.over .g-fill { background: var(--neg); }
+.g-budget { position: absolute; top: -4px; bottom: -4px; width: 2px; border-radius: 1px; background: var(--neg); transform: translateX(-1px); }
+.g-text { margin-top: 8px; font-size: 13px; color: var(--text-2); font-weight: 400; letter-spacing: -0.01em; }
+.g-text b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.g-text small { color: var(--text-3); font-size: 12px; }
+.gauge.compact .g-text { font-size: 12px; margin-top: 6px; }
+.gauge.over .g-text b { color: var(--neg); }
+.gauge.na .g-text { color: var(--text-3); }
+
+/* ── horizontal bars ── */
+.hbars { display: grid; gap: 4px; }
+.hb-row { display: grid; grid-template-columns: var(--lw, 160px) minmax(60px, 1fr) var(--vw, 84px); align-items: center; gap: 14px; min-height: 30px; }
+.hb-label { display: flex; align-items: center; min-width: 0; font-size: 13px; }
+.hb-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+.hb-name a { color: var(--text); }
+.hb-name a:hover { color: var(--accent); }
+.hb-name small { display: block; color: var(--text-3); font-size: 11px; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; }
+.hb-track { position: relative; height: 22px; }
+.hb-zero { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--hair-2); }
+.hb-bar { position: absolute; top: 6px; height: 10px; border-radius: 5px; background: var(--c); }
+.hb-bar.outline { background: transparent; border: 1.5px dashed var(--c); opacity: 0.85; }
+.hb-err { position: absolute; top: 10px; height: 2px; background: rgba(255, 255, 255, 0.55); }
+.hb-err::before,
+.hb-err::after { content: ''; position: absolute; top: -3px; width: 1px; height: 8px; background: rgba(255, 255, 255, 0.55); }
+.hb-err::before { left: 0; }
+.hb-err::after { right: 0; }
+.hb-dot { position: absolute; top: 8px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1.5px rgba(0, 0, 0, 0.6); }
+.hb-ref { position: absolute; top: -2px; bottom: -2px; width: 0; border-left: 1.5px dashed var(--c); }
+.hb-val { text-align: right; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.hb-legend { display: flex; gap: 16px; margin-top: 10px; font-size: 12px; color: var(--text-3); }
+.hb-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.ref-key { display: inline-block; width: 0; height: 12px; border-left: 1.5px dashed var(--c); }
+
+/* ── waterfall ── */
+.waterfall { display: grid; gap: 2px; }
+.wf-row { display: grid; grid-template-columns: minmax(110px, 1.1fr) minmax(80px, 1.6fr) 78px; gap: 12px; align-items: center; min-height: 30px; font-size: 13px; }
+.wf-label { color: var(--text-2); min-width: 0; }
+.wf-track { position: relative; height: 20px; }
+.wf-zero { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--hair-2); }
+.wf-bar { position: absolute; top: 5px; height: 10px; border-radius: 3px; background: var(--c); }
+.wf-val { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wf-total { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--hair); }
+.wf-total .wf-label { color: var(--text); font-weight: 600; }
+.wf-total .wf-bar { top: 4px; height: 12px; }
+
+/* ── stacked share ── */
+.stack { display: flex; height: 36px; border-radius: 10px; overflow: hidden; gap: 2px; }
+.stack-seg { background: var(--c); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; color: rgba(0, 0, 0, 0.78); min-width: 3px; font-variant-numeric: tabular-nums; }
+.stack-legend { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; font-size: 13px; }
+.stack-legend li { display: flex; align-items: center; gap: 0; }
+.stack-legend span { color: var(--text-2); flex: 1; }
+.stack-legend b { font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ── mini bars ── */
+.minibars { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 13px; }
+.minibars li { display: grid; grid-template-columns: minmax(90px, 1.2fr) minmax(40px, 1fr) 34px; gap: 10px; align-items: center; }
+.mb-label { color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mb-track { height: 6px; border-radius: 3px; background: var(--fill-2); overflow: hidden; }
+.mb-bar { display: block; height: 100%; border-radius: 3px; background: var(--c); }
+.minibars b { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.kind-icon { flex: none; display: inline-block; vertical-align: -1px; }
+
+@media (max-width: 734px) {
+  .hbars { gap: 10px; }
+  .hb-row { grid-template-columns: minmax(40px, 1fr) var(--vw, 76px); gap: 2px 12px; }
+  .hb-label { grid-column: 1 / -1; }
+  .hb-name { white-space: normal; }
+  .hb-name small { display: inline; margin-left: 6px; }
+  .chart-tip { min-width: 160px; }
+}

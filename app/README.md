@@ -1,8 +1,9 @@
 # LiquidityOS web app
 
-Static, no-build web app for judges and the owner: replays, model comparison, live testnet evidence and the owner
-config. Plain HTML + CSS + ES modules; charts by [uPlot](https://github.com/leeoniya/uPlot) (MIT, vendored in
-`vendor/uplot/`). Every URL is relative, so it works offline and under a sub-path (GitHub Pages).
+Static, no-build web app for judges and the owner: a landing page, replays, model comparison, live testnet evidence
+and the owner config. Plain HTML + CSS + ES modules; charts by [uPlot](https://github.com/leeoniya/uPlot) (MIT,
+vendored in `vendor/uplot/`). Every URL is relative, so it works offline and under a sub-path (GitHub Pages). No
+external fonts or CDNs: the system font stack (SF Pro on Apple devices).
 
 ## Run locally
 
@@ -35,7 +36,7 @@ All numbers are labelled **REPLAY** (simulated on historical mainnet data, no lo
 
 | Route | What |
 |---|---|
-| `#/overview` | Pitch, held-out headline cards (excess vs hold / engine / farmer, worst week vs budget, cost), how it decides, why it is smart |
+| `#/` or `#/overview` | Landing page: hero, key numbers, the idea, how it works, one real live decision, 13 held-out weeks, the bad week, verify, every model side by side |
 | `#/runs/<runId>[/<session>]` | Run explorer: excess over time vs engine / farmer / unmanaged, session timeline (click a marker), risk, attribution, NAV, process stats |
 | `#/compare[/<window>]` | Per window: grouped bars per model, worst week vs budget, cost per week, decisions, consistency across passes; sortable table |
 | `#/live` | The running agent's API (polled every 30 s); without an API, the exported testnet evidence |
@@ -67,15 +68,30 @@ fallback. Judges see replays and the exported testnet evidence; the Live tab con
 ## Layout
 
 ```
-index.html          shell (nav, banners, footer)
-css/app.css         theme (dark, colour-blind-safe palette)
-js/main.js          hash router + chrome
-js/data.js          data/ → fixtures/ loader, version check, run cache
-js/api.js           live API discovery, GET / authenticated writes, token (sessionStorage)
-js/charts.js        uPlot wrapper, bars, gauge, waterfall, stack bar, session shapes
-js/model.js         derived values (session kinds, strategy roles, vs engine / farmer, stats)
-js/fmt.js           number / time formatting (UTC)
-js/views/*.js       overview, run, compare, live, config (+ shared)
-fixtures/           sample data + make-fixtures.mjs
-vendor/uplot/       uPlot 1.6.31 (MIT, LICENSE included)
+index.html             shell (global nav, banners, footer)
+css/tokens.css         design tokens (colour, type, radii), reset, base typography
+css/base.css           buttons, tags, segmented controls, page header, cards, stat rows, tables, forms
+css/nav.css            global navigation (translucent, mobile menu) + footer
+css/charts.css         uPlot overrides, tooltip, legends, gauges, bars, waterfall
+css/landing.css        landing page (Midnight bloom hero + CTA, sections, scroll reveal)
+css/app-pages.css      run explorer, compare, live, config
+js/main.js             hash router + chrome (nav, mobile menu, footer)
+js/theme.js            the one palette for every chart, legend and marker
+js/ui.js               page header, segmented control, stat, line icons
+js/data.js             data/ → fixtures/ loader, version check, run cache
+js/api.js              live API discovery, GET / authenticated writes, token (sessionStorage)
+js/charts.js           uPlot wrapper (end-of-line labels, tooltip), bars, gauge, waterfall, stack bar, session shapes
+js/model.js            derived values (session kinds, strategy roles, vs engine / farmer, stats)
+js/fmt.js              number / time formatting (UTC)
+js/views/landing*.js   landing page (facts from data, sections, the live decision story, results)
+js/views/run*.js       run explorer (+ timeline and session sheet)
+js/views/*.js          compare, live, config (+ shared)
+fixtures/              sample data + make-fixtures.mjs
+vendor/uplot/          uPlot 1.6.31 (MIT, LICENSE included)
 ```
+
+Design: Apple-inspired. A near-black neutral canvas, typography for hierarchy, cards without borders, segmented
+controls, hairline tables. The Midnight bloom gradient (#12142E → #4C3894 → #B387E8 → #F6C6E2) is reserved for the
+landing hero and the closing call-to-action. Series colours (`js/theme.js`): engine teal, Nemotron green, Gemini
+purple, Claude Sonnet orange, Claude Opus coral, naive farmer yellow (dashed), passive pool gray. Motion is subtle and
+off under `prefers-reduced-motion`; scroll reveals only hide content after IntersectionObserver has run.

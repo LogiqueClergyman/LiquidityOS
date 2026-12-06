@@ -1,7 +1,8 @@
 // Config (owner only): GET/PUT /api/agent-config + pause/resume. The token is kept in sessionStorage only.
 import { apiGet, apiLabel, apiSend, discover, getToken, setToken } from '../api.js';
-import { append, chip, clear, h, panel } from '../dom.js';
+import { append, clear, h, panel, tag } from '../dom.js';
 import { DASH, dateTime } from '../fmt.js';
+import { lineIcon, pageHeader } from '../ui.js';
 import { connectBox } from './live.js';
 
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -84,22 +85,21 @@ function validate(field, v) {
 
 export async function render(root, ctx) {
   root.append(
-    h(
-      'div',
-      { class: 'page-head' },
-      h('h1', null, 'Agent config ', chip('owner only', 'bad')),
-      h('p', { class: 'muted' }, 'Change the running agent’s appetite, mandate and limits. Reading needs no token; saving and pause / resume need the owner token (kept in this browser tab only).'),
-    ),
+    pageHeader({
+      eyebrow: 'Owner',
+      title: 'Agent settings.',
+      sub: 'Change the running agent’s risk appetite, mandate and limits. Reading needs no token; saving, pause and resume need the owner token, kept in this browser tab only.',
+    }),
   );
   const conn = await discover();
   if (!ctx.alive()) return;
   if (!conn.ok) {
     root.append(
       h(
-        'div',
-        { class: 'panel offline' },
-        h('div', { class: 'offline-icon', 'aria-hidden': 'true' }, '⌁'),
-        h('div', null, h('h2', null, 'Needs the live agent API'), h('p', null, 'Configuration is only meaningful with a running agent. This static site cannot change anything.'), connectBox(conn)),
+        'section',
+        { class: 'card offline', 'aria-labelledby': 'cfg-offline' },
+        h('div', { class: 'offline-icon', 'aria-hidden': 'true' }, lineIcon('plug', '')),
+        h('div', null, h('h2', { id: 'cfg-offline' }, 'Needs the running agent'), h('p', null, 'Settings only make sense with a live agent. This static site cannot change anything.'), connectBox(conn)),
       ),
     );
     return;
@@ -128,18 +128,19 @@ export async function render(root, ctx) {
 
 function tokenPanel() {
   const input = h('input', { type: 'password', id: 'owner-token', autocomplete: 'off', spellcheck: 'false', placeholder: 'Bearer token', value: getToken() });
-  const state = h('span', { class: 'muted small' }, getToken() ? 'token set for this tab' : 'no token');
+  const state = h('span', { class: 'dim small', role: 'status' }, getToken() ? 'Token set for this tab' : 'No token');
   input.addEventListener('input', () => {
     setToken(input.value.trim());
-    state.textContent = input.value.trim() ? 'token set for this tab' : 'no token';
+    state.textContent = input.value.trim() ? 'Token set for this tab' : 'No token';
   });
   return panel(
     'Owner token',
     [
       h('label', { for: 'owner-token', class: 'field-label' }, 'Control token'),
-      h('div', { class: 'row' }, input, h('button', { type: 'button', class: 'btn small', onclick: () => ((input.value = ''), setToken(''), (state.textContent = 'no token')) }, 'Forget')),
-      state,
-      h('p', { class: 'muted tiny' }, 'Sent only as an Authorization: Bearer header to the agent API. Stored in sessionStorage (this tab), never in localStorage or the URL.'),
+      // a form (never submitted) so browsers treat the password field normally
+      h('form', { class: 'row', onsubmit: (e) => e.preventDefault() }, input, h('button', { type: 'button', class: 'btn small outline', onclick: () => ((input.value = ''), setToken(''), (state.textContent = 'No token')) }, 'Forget')),
+      h('p', { style: 'margin-top:10px' }, state),
+      h('p', { class: 'card-note' }, 'Sent only as an Authorization: Bearer header to the agent API. Stored in sessionStorage (this tab), never in localStorage or the URL.'),
     ],
     { class: 'token' },
   );
@@ -155,7 +156,18 @@ function errorText(res, what) {
 
 function controlPanel(conn, paused) {
   const msg = h('p', { class: 'small', role: 'status' });
-  const pill = h('span', { class: `pill ${paused === true ? 'paused' : paused === false ? 'on' : 'wait'}` }, paused === true ? '❚❚ paused' : paused === false ? '● running' : 'state unknown');
+  const pillState = (p) => (p === true ? 'paused' : p === false ? 'on' : 'wait');
+  const pillText = (p) => (p === true ? 'Paused' : p === false ? 'Running' : 'State unknown');
+  const pillLabel = h('span', null, pillText(paused));
+  const pill = h('span', { class: `status-pill ${pillState(paused)}` }, h('i', { class: 'dot', 'aria-hidden': 'true' }), pillLabel);
+  // one button that does the opposite of the current state (both when the state is unknown)
+  const pauseBtn = h('button', { type: 'button', class: 'btn small outline', onclick: () => act('pause') }, 'Pause');
+  const resumeBtn = h('button', { type: 'button', class: 'btn small primary', onclick: () => act('resume') }, 'Resume');
+  const sync = (p) => {
+    pauseBtn.hidden = p === true;
+    resumeBtn.hidden = p === false;
+  };
+  sync(paused);
   const act = async (which) => {
     const token = getToken();
     if (!token) {
@@ -163,13 +175,14 @@ function controlPanel(conn, paused) {
       msg.textContent = 'Enter the owner token first.';
       return;
     }
-    msg.className = 'small muted';
+    msg.className = 'small dim';
     msg.textContent = `${which === 'pause' ? 'Pausing' : 'Resuming'}…`;
     const res = await apiSend(conn.base, 'POST', `api/control/${which}`, undefined, token);
     if (res.ok) {
       const p = res.data?.paused === true;
-      pill.className = `pill ${p ? 'paused' : 'on'}`;
-      pill.textContent = p ? '❚❚ paused' : '● running';
+      pill.className = `status-pill ${pillState(p)}`;
+      pillLabel.textContent = pillText(p);
+      sync(p);
       msg.className = 'small pos';
       msg.textContent = p ? 'Agent paused.' : 'Agent resumed.';
     } else {
@@ -180,9 +193,9 @@ function controlPanel(conn, paused) {
   return panel(
     'Pause / resume',
     [
-      h('div', { class: 'row' }, pill, h('span', { class: 'grow' }), h('button', { type: 'button', class: 'btn small', onclick: () => act('pause') }, 'Pause'), h('button', { type: 'button', class: 'btn small primary', onclick: () => act('resume') }, 'Resume')),
+      h('div', { class: 'row' }, pill, h('span', { class: 'grow' }), pauseBtn, resumeBtn),
       msg,
-      h('p', { class: 'muted tiny' }, `POST ${apiLabel(conn.base)}/api/control/pause | resume`),
+      h('p', { class: 'card-note' }, `Takes effect on the next cycle. Sent to ${apiLabel(conn.base)} with the owner token.`),
     ],
   );
 }
@@ -199,9 +212,9 @@ function configForm(host, conn, payload) {
   const diffHost = h('div', { class: 'diff' });
   const status = h('div', { role: 'status', class: 'save-status' });
   const saveBtn = h('button', { type: 'submit', class: 'btn primary' }, 'Save changes');
-  const resetBtn = h('button', { type: 'button', class: 'btn', onclick: () => ((draft = clone(current)), (serverErrors = {}), rebuild()) }, 'Discard');
+  const resetBtn = h('button', { type: 'button', class: 'btn outline', onclick: () => ((draft = clone(current)), (serverErrors = {}), rebuild()) }, 'Discard');
   const formBody = h('div', { class: 'cfg-fields' });
-  const meta = h('p', { class: 'muted small' });
+  const meta = h('p', { class: 'cfg-meta' });
 
   const changes = () =>
     fields
@@ -214,11 +227,11 @@ function configForm(host, conn, payload) {
     const errs = errors();
     const autoOn = get(draft, ['ownerSigning']) === 'auto' && get(current, ['ownerSigning']) !== 'auto';
     clear(diffHost);
-    if (!ch.length) diffHost.append(h('p', { class: 'muted small' }, 'No changes.'));
+    if (!ch.length) diffHost.append(h('p', { class: 'dim small' }, 'No changes yet.'));
     else
       append(
         diffHost,
-        h('div', { class: 'card-sub' }, 'You are changing'),
+        h('div', { class: 'card-sub', style: 'margin-top:0' }, 'You are changing'),
         h(
           'ul',
           null,
@@ -236,7 +249,7 @@ function configForm(host, conn, payload) {
                   update();
                 },
               }),
-              ' I understand: auto signing lets the agent execute without my co-sign. Use on TESTNET only.',
+              h('span', null, 'I understand: auto signing lets the agent execute without my co-signature. Use on TESTNET only.'),
             )
           : null,
       );
@@ -262,8 +275,8 @@ function configForm(host, conn, payload) {
     const id = `cfg-${key.replace(/\W/g, '-')}`;
     let control;
     if (l.bool) {
-      control = h('label', { class: 'switch' }, h('input', { type: 'checkbox', id, checked: v ? true : null, onchange: (e) => (set(draft, f.path, e.target.checked), update()) }), h('span', null, v ? 'on' : 'off'));
-      control.querySelector('input').addEventListener('change', (e) => (control.querySelector('span').textContent = e.target.checked ? 'on' : 'off'));
+      control = h('label', { class: 'switch' }, h('input', { type: 'checkbox', role: 'switch', id, checked: v ? true : null, onchange: (e) => (set(draft, f.path, e.target.checked), update()) }), h('span', null, v ? 'On' : 'Off'));
+      control.querySelector('input').addEventListener('change', (e) => (control.querySelector('span').textContent = e.target.checked ? 'On' : 'Off'));
     } else if (isOptions(l)) {
       const budgets = isObj(l.budgets) ? l.budgets : null;
       if (l.options.length <= 4) {
@@ -278,7 +291,7 @@ function configForm(host, conn, payload) {
               h('input', { type: 'radio', name: id, id: i === 0 ? id : null, value: String(opt), checked: v === opt ? true : null, onchange: () => (set(draft, f.path, opt), update()) }),
               h('span', { class: 'rc-title' }, opt === null ? 'server default' : String(opt)),
               b ? h('small', null, `worst week ≤ ${b.worstWeekPctNav}% · stress ≤ ${b.stressPctNav}%`) : null,
-              opt === 'auto' ? h('small', { class: 'warn-text' }, 'testnet only') : null,
+              opt === 'auto' ? h('small', { class: 'warn-text' }, 'Testnet only') : null,
             );
           }),
         );
@@ -294,6 +307,11 @@ function configForm(host, conn, payload) {
       const k = pctMode ? 100 : 1;
       const num = h('input', { type: 'number', id, min: l.min * k, max: l.max * k, step: isNum(l.step) ? l.step * k : 'any', value: isNum(v) ? +(v * k).toFixed(6) : '' });
       const range = h('input', { type: 'range', min: l.min * k, max: l.max * k, step: isNum(l.step) ? l.step * k : 'any', value: isNum(v) ? v * k : l.min * k, 'aria-label': labelOf(f.key) });
+      const fill = () => {
+        const span = l.max * k - l.min * k;
+        const p = span > 0 ? ((Number(range.value) - l.min * k) / span) * 100 : 0;
+        range.style.setProperty('--p', `${Math.max(0, Math.min(100, p))}%`);
+      };
       const apply = (raw) => {
         const n = raw === '' ? Number.NaN : Number(raw) / k;
         set(draft, f.path, Number.isFinite(n) ? +n.toFixed(10) : null);
@@ -301,28 +319,33 @@ function configForm(host, conn, payload) {
       };
       num.addEventListener('input', () => {
         range.value = num.value;
+        fill();
         apply(num.value);
       });
       range.addEventListener('input', () => {
         num.value = range.value;
+        fill();
         apply(range.value);
       });
-      control = h('div', { class: 'range-row' }, range, num, h('span', { class: 'unit muted small' }, pctMode || /usd|sauce/i.test(f.key) ? '%' : ''), h('span', { class: 'muted tiny' }, `${show(l.min, l)} – ${show(l.max, l)}`));
+      fill();
+      control = h('div', { class: 'range-row' }, range, num, h('span', { class: 'unit dim small' }, pctMode || /usd|sauce/i.test(f.key) ? '%' : ''), h('span', { class: 'dim tiny' }, `${show(l.min, l)} – ${show(l.max, l)}`));
     }
     return h(
       'div',
       { class: 'cfg-field', 'data-field': key },
       h('label', { class: 'field-label', for: id, id: `${id}-l` }, f.path.map(labelOf).join(' › ')),
       control,
-      HELP[f.key] ? h('p', { class: 'muted tiny help' }, HELP[f.key]) : null,
-      f.key === 'ownerSigning' ? h('p', { class: 'warn-text tiny' }, '⚠ auto is for TESTNET only — never enable it on mainnet funds.') : null,
+      HELP[f.key] ? h('p', { class: 'dim tiny help' }, HELP[f.key]) : null,
+      f.key === 'ownerSigning' ? h('p', { class: 'warn-text tiny', style: 'margin-top:6px' }, 'Auto is for TESTNET only. Never enable it on mainnet funds.') : null,
       h('p', { class: 'err', 'data-err': key, role: 'alert' }),
     );
   }
 
   function rebuild() {
     clear(formBody).append(...fields.map(fieldRow));
-    meta.textContent = `version ${version ?? DASH} · updated ${payload.updatedAt ? dateTime(Date.parse(payload.updatedAt)) : DASH}${payload.updatedBy ? ` by ${payload.updatedBy}` : ''} · changes apply ${formatApplies(payload.appliesAt)}`;
+    const saved = payload.updatedAt ? `Version ${version ?? DASH}, saved ${dateTime(Date.parse(payload.updatedAt))}${payload.updatedBy ? ` by ${payload.updatedBy}` : ''}.` : 'Defaults, never saved.';
+    const applies = formatApplies(payload.appliesAt);
+    meta.textContent = applies !== DASH ? `${saved} Changes apply ${applies}.` : saved;
     update();
   }
 
@@ -342,7 +365,7 @@ function configForm(host, conn, payload) {
           else partial[top] = clone(c.to);
         }
         saveBtn.disabled = true;
-        status.className = 'save-status muted';
+        status.className = 'save-status dim';
         status.textContent = 'Saving…';
         const res = await apiSend(conn.base, 'PUT', 'api/agent-config', { config: partial, expectedVersion: version }, getToken());
         serverErrors = {};
@@ -394,7 +417,7 @@ function configForm(host, conn, payload) {
     h('div', { class: 'cfg-foot' }, diffHost, h('div', { class: 'row' }, saveBtn, resetBtn), status),
   );
   document.getElementById('owner-token')?.addEventListener('input', update);
-  host.append(panel('Agent configuration', [meta, form], { aside: chip('LIVE · TESTNET', 'testnet') }));
+  host.append(panel('Agent configuration', [meta, form], { aside: tag('Live · testnet', 'testnet') }));
   rebuild();
 }
 

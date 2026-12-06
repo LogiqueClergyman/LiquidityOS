@@ -2,29 +2,51 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>LiquidityOS — autonomous liquidity agent on Hedera</title>
-    <meta name="description" content="An autonomous LLM agent managing a $2,000 paper liquidity pot on Hedera's SaucerSwap. Every decision validated by a deterministic engine and receipted on Hedera Consensus Service. Replays and testnet evidence." />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0f17'/%3E%3Cpath d='M6 21c4-9 8-9 10-4s6 5 10-4' fill='none' stroke='%2356B4E9' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <title>LiquidityOS — an AI that manages liquidity, and proves every move</title>
+    <meta name="description" content="LiquidityOS is an autonomous AI agent that manages a $2,000 liquidity pot on Hedera's SaucerSwap. A deterministic engine checks every move against a weekly risk budget; every decision is receipted on Hedera Consensus Service. REPLAY and TESTNET results." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%234C3894'/%3E%3Cstop offset='.55' stop-color='%23B387E8'/%3E%3Cstop offset='1' stop-color='%23F6C6E2'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='32' height='32' rx='8' fill='url(%23g)'/%3E%3Cpath d='M7 19.5c3-7.2 6-7.2 9-2.6s6 4.6 9-2.4' fill='none' stroke='%23fff' stroke-width='2.8' stroke-linecap='round'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="vendor/uplot/uPlot.min.css" />
-    <link rel="stylesheet" href="css/app.css" />
+    <link rel="stylesheet" href="css/tokens.css" />
+    <link rel="stylesheet" href="css/base.css" />
+    <link rel="stylesheet" href="css/nav.css" />
+    <link rel="stylesheet" href="css/charts.css" />
+    <link rel="stylesheet" href="css/landing.css" />
+    <link rel="stylesheet" href="css/app-pages.css" />
   </head>
   <body>
     <a class="skip" href="#main">Skip to content</a>
-    <header class="topbar">
-      <div class="topbar-inner">
-        <a class="brand" href="#/overview" aria-label="LiquidityOS overview">
-          <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#141b29" /><path d="M6 21c4-9 8-9 10-4s6 5 10-4" fill="none" stroke="#56B4E9" stroke-width="3" stroke-linecap="round" /></svg>
-          <span>Liquidity<b>OS</b></span>
+    <header class="gnav" id="gnav" data-open="false">
+      <div class="gnav-inner">
+        <a class="gnav-brand" href="#/" aria-label="LiquidityOS home">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <defs>
+              <linearGradient id="lqos-mark" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#4C3894" />
+                <stop offset="0.55" stop-color="#B387E8" />
+                <stop offset="1" stop-color="#F6C6E2" />
+              </linearGradient>
+            </defs>
+            <rect width="32" height="32" rx="8" fill="url(#lqos-mark)" />
+            <path d="M7 19.5c3-7.2 6-7.2 9-2.6s6 4.6 9-2.4" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" />
+          </svg>
+          <span>LiquidityOS</span>
         </a>
-        <nav class="tabs" aria-label="Sections">
+        <nav class="gnav-links" id="gnav-links" aria-label="Primary">
           <a href="#/overview" data-route="overview">Overview</a>
-          <a href="#/runs" data-route="runs">Run explorer</a>
-          <a href="#/compare" data-route="compare">Compare models</a>
+          <a href="#/runs" data-route="runs">Explorer</a>
+          <a href="#/compare" data-route="compare">Compare</a>
           <a href="#/live" data-route="live">Live</a>
           <a href="#/config" data-route="config">Config</a>
         </nav>
-        <div class="topbar-badges" id="badges"></div>
+        <div class="gnav-badges" id="badges"></div>
+        <button class="gnav-toggle" id="gnav-toggle" type="button" aria-controls="gnav-links" aria-expanded="false" aria-label="Open menu">
+          <svg viewBox="0 0 18 18" aria-hidden="true">
+            <path class="l1" d="M2 6h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            <path class="l2" d="M2 12h14" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </button>
       </div>
     </header>
     <div id="banners" class="banners" aria-live="polite"></div>
@@ -32,7 +54,7 @@
       <div class="loading">Loading…</div>
     </main>
     <footer class="footer" id="footer"></footer>
-    <noscript><p class="page">This app needs JavaScript (ES modules).</p></noscript>
+    <noscript><p class="loading">LiquidityOS needs JavaScript (ES modules) to render its charts.</p></noscript>
     <script type="module" src="js/main.js"></script>
   </body>
 </html>

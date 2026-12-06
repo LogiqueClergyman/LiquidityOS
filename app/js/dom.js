@@ -49,14 +49,17 @@ export function ext(href, text, cls) {
   return h('a', { href, target: '_blank', rel: 'noopener noreferrer', class: cls }, text, h('span', { class: 'ext', 'aria-hidden': 'true' }, '↗'));
 }
 
-export const chip = (text, cls = '') => h('span', { class: `chip ${cls}`.trim() }, text);
+/** Small uppercase label; use only where it carries meaning (REPLAY / TESTNET, status). */
+export const tag = (text, cls = '') => h('span', { class: `tag ${cls}`.trim() }, text);
+export const chip = tag;
 
+/** A card: title + optional aside, then the body. */
 export function panel(title, body, opts = {}) {
   return h(
     'section',
-    { class: `panel ${opts.class ?? ''}`.trim(), 'aria-label': typeof title === 'string' ? title : null },
-    title ? h('header', { class: 'panel-head' }, h('h3', null, title), opts.aside ?? null) : null,
-    h('div', { class: 'panel-body' }, body),
+    { class: `card ${opts.class ?? ''}`.trim(), 'aria-label': typeof title === 'string' ? title : null },
+    title || opts.aside ? h('header', { class: 'card-head' }, title ? h('h3', { class: 'card-title' }, title) : h('span'), opts.aside ? h('div', { class: 'card-aside' }, opts.aside) : null) : null,
+    h('div', { class: 'card-body' }, body),
   );
 }
 
