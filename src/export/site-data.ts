@@ -3,6 +3,7 @@
  * the web app (app/) renders at view time (contract: src/export/contract.ts). Pure reads; no decision is re-run.
  * Model text is translated from the anonymized aliases (POOL_n / TOKEN_x) back to real names for display only.
  */
+import { MODEL_PRICES } from '../agent/llm/pricing.ts';
 import type { DB } from '../store/db.ts';
 import { readAgentReport, type AgentReplayReport } from '../replay/run-agent.ts';
 import { DEV_WEEK, H2_WEEKS, HOLDOUT2, type NamedWindow } from '../replay/windows.ts';
@@ -65,6 +66,9 @@ const MODEL_LABELS: ReadonlyArray<[RegExp, string]> = [
   [/gemini-4-hydrogen/i, 'Gemini 4 Hydrogen'],
   [/gemini-4-neon/i, 'Gemini 4 Neon'],
   [/gemini-4-carbon/i, 'Gemini 4 Carbon'],
+  [/claude-opus-5-5/i, 'Claude Opus 5.5'],
+  [/claude-sonnet-5-5/i, 'Claude Sonnet 5.5'],
+  [/claude-haiku-5-5/i, 'Claude Haiku 5.5'],
   [/claude-opus/i, 'Claude Opus'],
   [/claude-sonnet/i, 'Claude Sonnet'],
   [/claude-haiku/i, 'Claude Haiku'],
@@ -411,8 +415,8 @@ export function buildSiteData(db: DB, o: BuildSiteOptions = {}): SiteData {
       label: modelLabel(s.model),
       provider: s.decider === 'engine' ? 'liquidityos' : /gemini/i.test(s.model) ? 'google' : /nvidia/i.test(s.model) ? 'nvidia' : /claude/i.test(s.model) ? 'anthropic' : s.provider,
       decider: s.decider,
-      priceInPerMTok: /gemini-4-hydrogen/.test(s.model) ? 1.5 : null,
-      priceOutPerMTok: /gemini-4-hydrogen/.test(s.model) ? 7.5 : null,
+      priceInPerMTok: /gemini-4-hydrogen/.test(s.model) ? 1.5 : (MODEL_PRICES[s.model]?.inputPerMTok ?? null),
+      priceOutPerMTok: /gemini-4-hydrogen/.test(s.model) ? 7.5 : (MODEL_PRICES[s.model]?.outputPerMTok ?? null),
       costNote: free,
     });
   }
