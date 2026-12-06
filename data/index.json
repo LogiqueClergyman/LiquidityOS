@@ -1,7 +1,7 @@
 {
  "version": 1,
- "generatedAt": "2026-12-06T16:07:11.842Z",
- "gitCommit": "123e14c",
+ "generatedAt": "2026-12-06T16:56:23.483Z",
+ "gitCommit": "6d859dc",
  "title": "LiquidityOS — an autonomous LLM liquidity agent on Hedera",
  "disclaimer": "REPLAY numbers are simulated on historical Hedera mainnet data with the live agent loop and no lookahead; TESTNET numbers are real Hedera testnet transactions mirroring a $2,000 paper pot. None of these numbers are profit or a forecast.",
  "windows": [
@@ -1394,6 +1394,17 @@
   "treasuryAccount": "0.0.11735399",
   "hcsTopic": "0.0.11735401",
   "receipts": [
+   {
+    "seq": 49,
+    "runId": "live-agent-agent-1796573200",
+    "ts": 1796573200,
+    "label": "PROPOSE (executed on testnet) · COSIGN:AUTO · NAV $2000.32",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796573709.696392240",
+     "#6:fd37de70845599c72083cacb14290b94"
+    ]
+   },
    {
     "seq": 48,
     "runId": "live-agent-agent-1796552842",
