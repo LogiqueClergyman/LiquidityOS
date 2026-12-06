@@ -16,8 +16,9 @@ const MODEL_PALETTE = ['#009E73', '#CC79A7', '#E69F00', '#D55E00', '#4A9FE0', '#
 const KNOWN = [
   [/nemotron|nvidia/i, '#009E73'], // bluish green
   [/gemini|google/i, '#CC79A7'], // reddish purple
-  [/claude|anthropic|sonnet|haiku|opus/i, '#E69F00'], // orange
-  [/gpt|openai/i, '#D55E00'], // vermillion
+  [/opus/i, '#D55E00'], // vermillion
+  [/claude|anthropic|sonnet|haiku/i, '#E69F00'], // orange
+  [/gpt|openai/i, '#4A9FE0'], // blue
 ];
 
 /** Stable colour per model id (engine = sky blue). */
