@@ -36,6 +36,8 @@ import { utcDay } from '../agent/budget.ts';
 import { TESTNET } from '../config/constants.ts';
 import { env, ROOT, type Env } from '../config/env.ts';
 import { DEFAULT_POLICY, policyLimits } from '../policy/config.ts';
+import { appliedAgentConfig, CONFIG_DEFAULTS_FALLBACK, ConfigVersionConflict, configLimits, effectiveAgentConfig, readStoredAgentConfig, validateAgentConfigPatch, writeAgentConfig, type AgentConfig, type ConfigContext } from '../config/agent-config.ts';
+import { profileNames } from '../config/llm-profile.ts';
 import { getState, setState, type DB } from '../store/db.ts';
 import { agentModeOf, EARN_LABEL, earnCycleView, earnStateView, paramsEarning } from './earn-view.ts';
 import { AGENT_LABEL, agentParamsOf, agentStateView, sessionDetail, sessionList, sessionView } from './agent-view.ts';
@@ -57,6 +59,8 @@ export interface AppOptions {
   appRoot?: string;
   /** Clock, unix ms (LLM spend "today", schedule expiry). */
   now?: () => number;
+  /** Agent-config context (network, profiles, defaults); default: env + config/frozen-agent-params.json. */
+  agentConfigContext?: () => ConfigContext;
 }
 
 export const LABELS = { live: 'LIVE TESTNET', shadow: 'MAINNET SHADOW (PAPER)', replay: 'REPLAY' } as const;
@@ -1469,6 +1473,69 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
   };
   app.post('/api/control/pause', control(true));
   app.post('/api/control/resume', control(false));
+
+  // ---- owner-managed agent configuration (GET public; PUT with the control token) ----
+  const configContext = (): ConfigContext => {
+    if (opts.agentConfigContext) return opts.agentConfigContext();
+    const e = safeEnv();
+    const defaults = { ...CONFIG_DEFAULTS_FALLBACK, mandate: { ...CONFIG_DEFAULTS_FALLBACK.mandate } };
+    try {
+      const fz = JSON.parse(readFileSync(resolve(ROOT, 'config', 'frozen-agent-params.json'), 'utf8')) as { appetite?: AgentConfig['appetite']; mandate?: AgentConfig['mandate']; maxSessionsPerDay?: number };
+      if (fz.appetite) defaults.appetite = fz.appetite;
+      if (fz.mandate) defaults.mandate = { ...fz.mandate };
+      if (typeof fz.maxSessionsPerDay === 'number') defaults.maxSessionsPerDay = fz.maxSessionsPerDay;
+    } catch {
+      /* code defaults */
+    }
+    const os = (e?.OWNER_SIGNING ?? 'manual').trim().toLowerCase();
+    if (os === 'auto' && e?.HEDERA_NETWORK === 'testnet') defaults.ownerSigning = 'auto';
+    return { network: e?.HEDERA_NETWORK ?? 'testnet', profiles: profileNames(process.env), defaults };
+  };
+  const configView = (ctx: ConfigContext) => {
+    const stored = readStoredAgentConfig(db);
+    const applied = appliedAgentConfig(db);
+    return {
+      config: effectiveAgentConfig(db, ctx.defaults),
+      limits: configLimits(ctx),
+      version: stored.version,
+      updatedAt: stored.updatedAt,
+      updatedBy: stored.updatedBy,
+      appliesAt: 'pause: next cycle; everything else: next worker start (explicit worker flags win)',
+      workerAppliedVersion: applied?.version ?? null,
+      workerStartedAt: applied?.at ?? null,
+      restartPending: applied ? applied.version !== stored.version : stored.version > 0,
+      network: ctx.network,
+      history: stored.history.slice(-10).reverse(),
+    };
+  };
+  app.get('/api/agent-config', (c) => c.json(configView(configContext())));
+  app.put('/api/agent-config', async (c) => {
+    const expected = controlToken();
+    if (!expected) return c.json({ error: 'config API disabled: CONTROL_TOKEN is not set' }, 403);
+    const m = /^Bearer\s+(\S+)\s*$/i.exec(c.req.header('authorization') ?? '');
+    if (!m || !safeEqual(m[1] ?? '', expected)) {
+      c.header('WWW-Authenticate', 'Bearer');
+      return c.json({ error: 'unauthorized' }, 401);
+    }
+    let body: { config?: unknown; expectedVersion?: unknown };
+    try {
+      body = (await c.req.json()) as typeof body;
+    } catch {
+      return c.json({ error: 'body must be JSON: {config, expectedVersion}' }, 400);
+    }
+    const ctx = configContext();
+    const current = effectiveAgentConfig(db, ctx.defaults);
+    const violations = validateAgentConfigPatch(body.config, current, ctx);
+    if (violations.length) return c.json({ error: 'invalid configuration', violations }, 400);
+    if (typeof body.expectedVersion !== 'number' || !Number.isInteger(body.expectedVersion)) return c.json({ error: 'expectedVersion (integer) is required', violations: [{ field: 'expectedVersion', message: 'required' }] }, 400);
+    try {
+      const r = writeAgentConfig(db, body.config as Partial<AgentConfig>, body.expectedVersion, 'owner (control token)', ctx);
+      return c.json({ ok: true, config: r.config, version: r.version, view: configView(ctx) });
+    } catch (e) {
+      if (e instanceof ConfigVersionConflict) return c.json({ error: e.message }, 409);
+      throw e;
+    }
+  });
 
   // ---- static files: the web app (app/) at /, the classic dashboard (web/) at /classic ----
   const appRoot = resolve(opts.appRoot ?? resolve(ROOT, 'app'));

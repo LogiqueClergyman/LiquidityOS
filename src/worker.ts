@@ -47,6 +47,7 @@ import type { LlmProvider } from './agent/llm/types.ts';
 import { env, ownerEnv, requireEnv, ROOT } from './config/env.ts';
 import { loadAutoOwnerKey, resolveOwnerSigning } from './config/owner-signing.ts';
 import { applyLlmProfile } from './config/llm-profile.ts';
+import { markAgentConfigApplied, readStoredAgentConfig } from './config/agent-config.ts';
 import { AGENT_ENGINE_VERSION, type ToolLoopProvider } from './agentic/contract.ts';
 import { createLoopProvider } from './agentic/llm/factory.ts';
 import { AGENT_SOURCE_SERIES } from './agentic/snapshot.ts';
@@ -187,8 +188,13 @@ async function main(): Promise<number> {
   const flags = parseFlags(process.argv.slice(2));
   const mode = `${flags.dryRun ? 'DRY RUN' : 'LIVE'}${flags.earning ? ' · EARNING MODE' : ''}${flags.decider ? ` · AGENT MODE (decider ${flags.decider})` : ''}`;
 
+  // 0. owner-managed config (web app → PUT /api/agent-config, src/config/agent-config.ts): applied at start; explicit
+  //    worker flags win. Pause is read every cycle from its own key.
+  const uiCfg = flags.decider ? readStoredAgentConfig(openDb()) : null;
+  const uiO = uiCfg?.overrides ?? {};
+  const argv0 = process.argv.slice(2);
   // 1. env (never printed); --llm-profile <name> selects an LLM_PROFILE_<NAME>_* provider profile first.
-  const prof = applyLlmProfile(process.argv.slice(2));
+  const prof = applyLlmProfile(uiO.llmProfile && !argv0.includes('--llm-profile') && !process.env.LLM_PROFILE ? [...argv0, '--llm-profile', uiO.llmProfile] : argv0);
   const e = env();
   requireEnv('HOT_ID', 'AGENT_KEY');
   if (!flags.dryRun) requireEnv('HCS_TOPIC_ID', 'TREASURY_ID');
@@ -210,6 +216,11 @@ async function main(): Promise<number> {
   let loopProvider: ToolLoopProvider | null = null;
   if (flags.decider) {
     agentP = flags.defaultParams ? defaultAgentParams(frozen.feeCalibration) : loadFrozenAgentParams();
+    if (uiO.mandate) {
+      const mandate = { ...agentP.mandate, ...uiO.mandate };
+      agentP = { ...agentP, mandate, params: { ...agentP.params, mandate } };
+    }
+    if (uiO.maxSessionsPerDay !== undefined) agentP = { ...agentP, session: { ...agentP.session, maxSessionsPerDay: uiO.maxSessionsPerDay } };
     if (flags.decider === 'agent') {
       let reason: string | undefined;
       try {
@@ -228,16 +239,17 @@ async function main(): Promise<number> {
       if (refuse) throw new Error(refuse);
     }
   }
-  const appetite = flags.appetite ?? agentP?.appetite ?? 'balanced';
+  const appetite = flags.appetite ?? uiO.appetite ?? agentP?.appetite ?? 'balanced';
   // Agent mode: the snapshot-age limit is 600 s (a 30-day four-pool snapshot takes minutes to build; src/policy/config.ts).
   const policy = agentP ? agentLivePolicy() : DEFAULT_POLICY;
   // Owner signing (src/config/owner-signing.ts): manual (default) or auto (testnet only: the worker holds the owner key).
-  const ownerSigning = resolveOwnerSigning(e.OWNER_SIGNING, flags.ownerSigning, e.HEDERA_NETWORK);
+  const ownerSigning = resolveOwnerSigning(e.OWNER_SIGNING, flags.ownerSigning ?? uiO.ownerSigning, e.HEDERA_NETWORK);
   const ownerKey = ownerSigning === 'auto' && !flags.dryRun ? loadAutoOwnerKey(ownerEnv, e.OWNER_PUBLIC_KEY).ownerKey : undefined;
 
   // 3. DB + lock.
   const db = openDb();
   db.pragma('busy_timeout = 30000');
+  if (uiCfg && !flags.dryRun) markAgentConfigApplied(db, uiCfg.version);
   const release = flags.dryRun ? () => {} : acquireLock(resolve(ROOT, 'data', 'worker.pid'));
   const { client, hotId, agentKey } = agentClient();
   const cleanups: Array<() => void> = [() => client.close(), release];
