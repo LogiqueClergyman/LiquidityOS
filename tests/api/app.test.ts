@@ -640,13 +640,19 @@ describe('api: seeded database', () => {
     expect(pre.headers.get('access-control-allow-methods') ?? '').not.toContain('POST');
   });
 
-  it('serves the dashboard from web/ and refuses traversal', async () => {
+  it('serves the web app at /, the classic dashboard at /classic, and refuses traversal', async () => {
     const index = await app.request('/');
     expect(index.status).toBe(200);
     expect(index.headers.get('content-type')).toContain('text/html');
-    const html = await index.text();
-    expect(html).toContain('LiquidityOS');
-    expect(html).toContain('MAINNET SHADOW (PAPER)');
+    expect(await index.text()).toContain('LiquidityOS');
+    const classic = await app.request('/classic');
+    expect(classic.status).toBe(200);
+    expect(await classic.text()).toContain('MAINNET SHADOW (PAPER)');
+    const mod = await app.request('/js/main.js');
+    expect(mod.status).toBe(200);
+    expect(mod.headers.get('content-type')).toContain('javascript');
+    expect((await app.request('/showcase/')).status).toBe(302);
+    expect((await app.request('/js/../../package.json')).status).toBe(404);
 
     const js = await app.request('/app.js');
     expect(js.status).toBe(200);

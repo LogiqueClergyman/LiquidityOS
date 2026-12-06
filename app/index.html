@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>LiquidityOS — autonomous liquidity agent on Hedera</title>
+    <meta name="description" content="An autonomous LLM agent managing a $2,000 paper liquidity pot on Hedera's SaucerSwap. Every decision validated by a deterministic engine and receipted on Hedera Consensus Service. Replays and testnet evidence." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b0f17'/%3E%3Cpath d='M6 21c4-9 8-9 10-4s6 5 10-4' fill='none' stroke='%2356B4E9' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="vendor/uplot/uPlot.min.css" />
+    <link rel="stylesheet" href="css/app.css" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#/overview" aria-label="LiquidityOS overview">
+          <svg viewBox="0 0 32 32" width="26" height="26" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#141b29" /><path d="M6 21c4-9 8-9 10-4s6 5 10-4" fill="none" stroke="#56B4E9" stroke-width="3" stroke-linecap="round" /></svg>
+          <span>Liquidity<b>OS</b></span>
+        </a>
+        <nav class="tabs" aria-label="Sections">
+          <a href="#/overview" data-route="overview">Overview</a>
+          <a href="#/runs" data-route="runs">Run explorer</a>
+          <a href="#/compare" data-route="compare">Compare models</a>
+          <a href="#/live" data-route="live">Live</a>
+          <a href="#/config" data-route="config">Config</a>
+        </nav>
+        <div class="topbar-badges" id="badges"></div>
+      </div>
+    </header>
+    <div id="banners" class="banners" aria-live="polite"></div>
+    <main id="main" class="page" tabindex="-1">
+      <div class="loading">Loading…</div>
+    </main>
+    <footer class="footer" id="footer"></footer>
+    <noscript><p class="page">This app needs JavaScript (ES modules).</p></noscript>
+    <script type="module" src="js/main.js"></script>
+  </body>
+</html>
