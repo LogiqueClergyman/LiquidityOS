@@ -52,6 +52,11 @@ export interface OpenAiLoopOptions {
    *  Retry-After). When set it replaces `maxRetries` (immediate single retry). For sheddable tiers (Gemini Flex: 503
    *  at capacity). A retried timeout may have been billed. */
   transientRetries?: number;
+  /** Sheddable-tier fallback (with `extraBody.service_tier`, e.g. Gemini Flex): a request whose flex attempt times out
+   *  after `afterMs`, or is refused at capacity (503 / 429), is re-sent once on the standard tier (service_tier
+   *  removed) with the full timeout; that response is priced at `priceMultiplier` × the configured (flex) price.
+   *  Counted in requestStats.tierFallbacks. A timed-out flex attempt may still have been billed. */
+  tierFallback?: { afterMs: number; priceMultiplier: number };
   /** Test hook for the 429 back-off wait. */
   sleep?: (ms: number) => Promise<void>;
 }
@@ -60,6 +65,16 @@ export interface OpenAiLoopOptions {
 export const RATE_LIMIT_MAX_WAIT_MS = 30_000;
 /** Max wait for one transient (5xx / timeout / network) back-off. */
 export const TRANSIENT_MAX_WAIT_MS = 120_000;
+
+/** A price sheet × k (the standard-tier price of a request that fell back from a 50%-priced tier). */
+export function scalePrice(p: PriceOverride, k: number): PriceOverride {
+  return {
+    inputPerMTok: p.inputPerMTok * k,
+    outputPerMTok: p.outputPerMTok * k,
+    ...(p.cacheReadPerMTok !== undefined ? { cacheReadPerMTok: p.cacheReadPerMTok * k } : {}),
+    ...(p.cacheWritePerMTok !== undefined ? { cacheWritePerMTok: p.cacheWritePerMTok * k } : {}),
+  };
+}
 
 /** Transient back-off: Retry-After when present, else 5 s × 2^(n−1); capped. */
 export function transientWaitMs(retryAfter: string | null, n: number, now = Date.now()): number {
@@ -85,10 +100,12 @@ export interface LlmRequestStats {
   unrecovered: number;
   byCause: Record<string, number>;
   waitMs: number;
+  /** Requests re-sent on the standard tier after a slow / refused sheddable-tier attempt. */
+  tierFallbacks?: number;
 }
 
 export function emptyRequestStats(): LlmRequestStats {
-  return { requests: 0, ok: 0, failedAttempts: 0, retries: 0, unrecovered: 0, byCause: {}, waitMs: 0 };
+  return { requests: 0, ok: 0, failedAttempts: 0, retries: 0, unrecovered: 0, byCause: {}, waitMs: 0, tierFallbacks: 0 };
 }
 
 /** b − a (per-run stats from two cumulative snapshots). */
@@ -99,7 +116,7 @@ export function diffRequestStats(a: LlmRequestStats | null | undefined, b: LlmRe
     const d = v - (z.byCause[k] ?? 0);
     if (d) byCause[k] = d;
   }
-  return { requests: b.requests - z.requests, ok: b.ok - z.ok, failedAttempts: b.failedAttempts - z.failedAttempts, retries: b.retries - z.retries, unrecovered: b.unrecovered - z.unrecovered, byCause, waitMs: b.waitMs - z.waitMs };
+  return { requests: b.requests - z.requests, ok: b.ok - z.ok, failedAttempts: b.failedAttempts - z.failedAttempts, retries: b.retries - z.retries, unrecovered: b.unrecovered - z.unrecovered, byCause, waitMs: b.waitMs - z.waitMs, tierFallbacks: (b.tierFallbacks ?? 0) - (z.tierFallbacks ?? 0) };
 }
 
 /** 429 back-off: Retry-After seconds (or HTTP date) when present, else 2 s × 2^(n−1); capped. */
@@ -237,6 +254,7 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
       price: this.opts.price ?? null,
       ...(this.opts.rateLimitRetries ? { rateLimitRetries: this.opts.rateLimitRetries } : {}),
       ...(this.opts.transientRetries !== undefined ? { transientRetries: this.opts.transientRetries } : {}),
+      ...(this.opts.tierFallback ? { tierFallback: this.opts.tierFallback } : {}),
     };
   }
 
@@ -292,8 +310,19 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
 
   async send(req: LoopRequest): Promise<LoopResponse> {
     const body = this.buildBody(req);
-    const bodyText = JSON.stringify(body);
+    const flexText = JSON.stringify(body);
     const timeout = req.timeoutMs ?? this.opts.timeoutMs ?? 60_000;
+    const tf = this.opts.tierFallback && body.service_tier !== undefined && body.service_tier !== 'default' ? this.opts.tierFallback : null;
+    let onStandard = false;
+    let bodyText = flexText;
+    const toStandard = (): boolean => {
+      if (!tf || onStandard) return false;
+      const { service_tier: _drop, ...std } = body;
+      bodyText = JSON.stringify(std);
+      onStandard = true;
+      this.stats.tierFallbacks = (this.stats.tierFallbacks ?? 0) + 1;
+      return true;
+    };
     const backoff = this.opts.transientRetries !== undefined;
     const maxRetries = backoff ? Math.max(0, Math.floor(this.opts.transientRetries ?? 0)) : (this.opts.maxRetries ?? 1);
     const maxRateLimit = Math.max(0, Math.floor(this.opts.rateLimitRetries ?? 0));
@@ -307,8 +336,14 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
       attempts += 1;
       retryAfter = null;
       try {
-        const r = await this.post(bodyText, timeout, attempts);
+        const r = await this.post(bodyText, tf && !onStandard ? Math.min(timeout, tf.afterMs) : timeout, attempts);
         retryAfter = r.retryAfter;
+        if ((r.status === 429 || r.status === 503) && tf && !onStandard) {
+          this.failed(`http_${r.status}_flex`);
+          attempts -= 1;
+          toStandard();
+          continue;
+        }
         if (r.status === 429 && rateLimited < maxRateLimit) {
           rateLimited += 1;
           attempts -= 1; // a 429 is not an attempt against maxRetries (not billed, never processed)
@@ -365,7 +400,7 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
           raw: msg,
           stopReason: mapOpenAiStop(choice.finish_reason, calls.length > 0, refusal),
           usage,
-          costUsd: computeCost(this.model, usage, this.opts.price).usd,
+          costUsd: computeCost(this.model, usage, onStandard && tf && this.opts.price ? scalePrice(this.opts.price, tf.priceMultiplier) : this.opts.price).usd,
           latencyMs: Date.now() - started,
           requestBodyHash: sha256Hex(bodyText),
           rawHash: sha256Hex(r.text),
@@ -378,6 +413,11 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
       } catch (e) {
         const err = e instanceof LlmProviderError ? e : new LlmProviderError(e instanceof Error ? e.message : String(e), { kind: 'bad_response', attempts, cause: e });
         this.failed(err.status !== undefined ? `http_${err.status}` : err.kind);
+        if (err.kind === 'timeout' && tf && !onStandard) {
+          attempts -= 1;
+          toStandard();
+          continue;
+        }
         if (err.retryable && attempts <= maxRetries) {
           this.stats.retries += 1;
           if (backoff) {

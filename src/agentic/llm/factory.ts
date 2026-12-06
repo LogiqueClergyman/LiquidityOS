@@ -40,6 +40,9 @@ export interface CreateLoopProviderOptions {
  *                                                                        exponential back-off; default: 1 immediate)
  *    OPENAI_COMPAT_SERVICE_TIER       flex|priority|default|auto        (→ `service_tier`; Gemini Flex = 50% price,
  *                                                                        sheddable: pair with retries + long timeout)
+ *    OPENAI_COMPAT_TIER_FALLBACK_MS   1000..600000                      (flex attempt slower than this, or refused
+ *                                                                        503/429 → re-sent once on the standard tier)
+ *    OPENAI_COMPAT_TIER_FALLBACK_PRICE_MULT  1..10 (default 2)          (standard price = flex price × this)
  *  Explicit caller options win over these; these win over the code defaults. Invalid values throw (config error). */
 export interface OpenAiCompatEnvKnobs {
   reasoningEffort?: ReasoningEffort | null;
@@ -49,6 +52,7 @@ export interface OpenAiCompatEnvKnobs {
   rateLimitRetries?: number;
   transientRetries?: number;
   serviceTier?: 'flex' | 'priority' | 'default' | 'auto';
+  tierFallback?: { afterMs: number; priceMultiplier: number };
 }
 
 const SERVICE_TIERS = ['flex', 'priority', 'default', 'auto'] as const;
@@ -102,6 +106,15 @@ export function parseOpenAiCompatKnobs(src: Record<string, string | undefined>):
     if (!Number.isInteger(n) || n < 0 || n > 10) bad('OPENAI_COMPAT_TRANSIENT_RETRIES', tr, 'an integer 0..10');
     out.transientRetries = n;
   }
+  const tfm = val('OPENAI_COMPAT_TIER_FALLBACK_MS');
+  if (tfm !== undefined) {
+    const ms = Number(tfm);
+    if (!Number.isInteger(ms) || ms < 1000 || ms > 600_000) bad('OPENAI_COMPAT_TIER_FALLBACK_MS', tfm, 'an integer 1000..600000');
+    const pm = val('OPENAI_COMPAT_TIER_FALLBACK_PRICE_MULT');
+    const k = pm === undefined ? 2 : Number(pm);
+    if (!Number.isFinite(k) || k < 1 || k > 10) bad('OPENAI_COMPAT_TIER_FALLBACK_PRICE_MULT', pm ?? '', 'a number 1..10');
+    out.tierFallback = { afterMs: ms, priceMultiplier: k };
+  }
   const sv = val('OPENAI_COMPAT_SERVICE_TIER');
   if (sv !== undefined) {
     const v = sv.toLowerCase();
@@ -145,6 +158,7 @@ export function createLoopProvider(env: ProviderEnv, opts: CreateLoopProviderOpt
         ...(knobs.tokenParam ? { tokenParam: knobs.tokenParam } : {}),
         ...(knobs.rateLimitRetries ? { rateLimitRetries: knobs.rateLimitRetries } : {}),
         ...(knobs.transientRetries !== undefined ? { transientRetries: knobs.transientRetries } : {}),
+        ...(knobs.tierFallback ? { tierFallback: knobs.tierFallback } : {}),
         ...(opts.extraBody || knobs.serviceTier ? { extraBody: { ...(knobs.serviceTier ? { service_tier: knobs.serviceTier } : {}), ...(opts.extraBody ?? {}) } } : {}),
         ...(opts.headers ? { headers: opts.headers } : {}),
         ...(price ? { price } : {}),

@@ -398,7 +398,7 @@ describe('createLoopProvider (env → provider, no secrets echoed)', () => {
     expect(cap).toHaveLength(4);
     expect(waits).toEqual([5000, 1000, 10_000]);
     const s1 = p.requestStats();
-    expect(s1).toEqual({ requests: 1, ok: 1, failedAttempts: 3, retries: 3, unrecovered: 0, byCause: { http_503: 2, http_429: 1 }, waitMs: 16_000 });
+    expect(s1).toEqual({ requests: 1, ok: 1, failedAttempts: 3, retries: 3, unrecovered: 0, byCause: { http_503: 2, http_429: 1 }, waitMs: 16_000, tierFallbacks: 0 });
 
     // exhausted: the request is unrecovered (the session then holds)
     const p2 = new OpenAiLoopProvider({ baseURL: 'http://x', model: 'm', transientRetries: 1, sleep: async () => {}, fetch: mockFetch([unavailable, unavailable, ok], []) });
@@ -410,6 +410,43 @@ describe('createLoopProvider (env → provider, no secrets echoed)', () => {
     expect(p3.requestStats()).toMatchObject({ failedAttempts: 1, retries: 0, unrecovered: 1, byCause: { http_400: 1 } });
     // per-run diff of cumulative snapshots
     expect(diffRequestStats(s0, s1)).toEqual(s1);
-    expect(diffRequestStats(s1, s1)).toEqual({ requests: 0, ok: 0, failedAttempts: 0, retries: 0, unrecovered: 0, byCause: {}, waitMs: 0 });
+    expect(diffRequestStats(s1, s1)).toEqual({ requests: 0, ok: 0, failedAttempts: 0, retries: 0, unrecovered: 0, byCause: {}, waitMs: 0, tierFallbacks: 0 });
+  });
+
+  it('flex tier fallback: a slow or refused flex attempt is re-sent once on the standard tier, priced ×2', async () => {
+    const req: LoopRequest = { system: 's', tools: [], messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }], maxTokens: 10, staticCacheTtl: '5m' };
+    const ok = (): Response => new Response(JSON.stringify(oaiResponse({ content: 'hello' }, 'stop', { prompt_tokens: 1_000_000, completion_tokens: 0 })), { status: 200, headers: { 'content-type': 'application/json' } });
+    const busy = (): Response => new Response(JSON.stringify({ error: { message: 'at capacity' } }), { status: 503, headers: { 'content-type': 'application/json' } });
+    const price = { inputPerMTok: 0.75, outputPerMTok: 3.75 };
+    const mk = (responses: Array<() => Response>, cap: Captured[]) =>
+      new OpenAiLoopProvider({ baseURL: 'http://x', model: 'm', price, extraBody: { service_tier: 'flex' }, tierFallback: { afterMs: 30_000, priceMultiplier: 2 }, transientRetries: 2, sleep: async () => {}, fetch: mockFetch(responses, cap) });
+    // flex answers: flex price, no fallback
+    const cap0: Captured[] = [];
+    const p0 = mk([ok], cap0);
+    expect((await p0.send(req)).costUsd).toBeCloseTo(0.75, 6);
+    expect(JSON.parse(cap0[0]!.body).service_tier).toBe('flex');
+    expect(p0.requestStats().tierFallbacks).toBe(0);
+    // 503 on flex → standard (service_tier removed), standard price
+    const cap1: Captured[] = [];
+    const p1 = mk([busy, ok], cap1);
+    const r1 = await p1.send(req);
+    expect(r1.costUsd).toBeCloseTo(1.5, 6);
+    expect(cap1).toHaveLength(2);
+    expect(JSON.parse(cap1[1]!.body).service_tier).toBeUndefined();
+    expect(r1.requestBodyHash).toBe(sha256Hex(cap1[1]!.body));
+    expect(p1.requestStats()).toMatchObject({ requests: 1, ok: 1, tierFallbacks: 1, byCause: { http_503_flex: 1 } });
+    // a timeout on flex → standard
+    const cap2: Captured[] = [];
+    const slow: typeof fetch = async (url, init) => {
+      cap2.push({ url: String(url), body: String(init?.body ?? ''), headers: {} } as Captured);
+      if (cap2.length === 1) throw Object.assign(new Error('timed out'), { name: 'TimeoutError' });
+      return ok();
+    };
+    const p2 = new OpenAiLoopProvider({ baseURL: 'http://x', model: 'm', price, extraBody: { service_tier: 'flex' }, tierFallback: { afterMs: 30_000, priceMultiplier: 2 }, sleep: async () => {}, fetch: slow });
+    expect((await p2.send(req)).costUsd).toBeCloseTo(1.5, 6);
+    expect(p2.requestStats()).toMatchObject({ tierFallbacks: 1, byCause: { timeout: 1 } });
+    // knobs
+    expect(parseOpenAiCompatKnobs({ OPENAI_COMPAT_TIER_FALLBACK_MS: '45000' })).toEqual({ tierFallback: { afterMs: 45_000, priceMultiplier: 2 } });
+    expect(() => parseOpenAiCompatKnobs({ OPENAI_COMPAT_TIER_FALLBACK_MS: '10' })).toThrow(/1000\.\.600000/);
   });
 });
