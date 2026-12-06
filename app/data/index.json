@@ -1,7 +1,7 @@
 {
  "version": 1,
- "generatedAt": "2026-12-06T06:02:45.798Z",
- "gitCommit": "9b56304",
+ "generatedAt": "2026-12-06T06:08:51.628Z",
+ "gitCommit": "80aaaee",
  "title": "LiquidityOS — an autonomous LLM liquidity agent on Hedera",
  "disclaimer": "REPLAY numbers are simulated on historical Hedera mainnet data with the live agent loop and no lookahead; TESTNET numbers are real Hedera testnet transactions mirroring a $2,000 paper pot. None of these numbers are profit or a forecast.",
  "windows": [
@@ -619,6 +619,50 @@
    "file": "runs/agent-dev-dev_week-gemini-4-hydrogen.json"
   },
   {
+   "runId": "live-agent-agent-1796533335",
+   "kind": "live",
+   "decider": "agent",
+   "model": "gemini-4-hydrogen",
+   "provider": "openai-compatible",
+   "window": "live",
+   "start": 1796533335,
+   "end": 1796536936,
+   "days": 0.04,
+   "pass": 0,
+   "status": "running",
+   "promptVersion": null,
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 1999.31,
+   "navEndUsd": 1994.14,
+   "excessVsHoldUsd": -0.33,
+   "excessVsUnmanagedUsd": -0.23,
+   "vsFarmerUsd": null,
+   "worstWeekPct": null,
+   "attribution": {
+    "feesUsd": 0,
+    "incentivesUsd": 0,
+    "stakingUsd": 0,
+    "costsUsd": 0
+   },
+   "sessions": 1,
+   "executed": 1,
+   "ruleFires": 0,
+   "deviating": 1,
+   "agreeing": 0,
+   "rejections": 0,
+   "forcedHolds": 0,
+   "llmCostUsd": 0,
+   "tokens": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0
+   },
+   "requestStats": null,
+   "runtimeSec": null,
+   "file": "runs/live-agent-agent-1796533335.json"
+  },
+  {
    "runId": "live-agent-agent-1796513863",
    "kind": "live",
    "decider": "agent",
@@ -669,6 +713,16 @@
   "treasuryAccount": "0.0.11735399",
   "hcsTopic": "0.0.11735401",
   "receipts": [
+   {
+    "seq": 38,
+    "runId": "live-agent-agent-1796533335",
+    "ts": 1796536936,
+    "label": "HOLD · PASS · NAV $1994.14",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796537188.560459708"
+    ]
+   },
    {
     "seq": 37,
     "runId": "live-agent-agent-1796533335",
