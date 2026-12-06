@@ -256,6 +256,24 @@ describe('OpenAI-compatible tool-loop provider (mocked fetch)', () => {
     expect(r.requestBodyHashes[0]).toBe(sha256Hex(cap[0]?.body ?? ''));
   });
 
+  it('Gemini thought signatures: a tool call extra_content is resent verbatim in the next request', async () => {
+    const cap: Captured[] = [];
+    const sig = { google: { thought_signature: 'SIG_A' } };
+    const fetchFn = mockFetch(
+      [
+        json(200, oaiResponse({ content: null, tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'vol_forecasts', arguments: '{"series":"S"}' }, extra_content: sig }] }, 'tool_calls')),
+        json(200, oaiResponse({ content: null, tool_calls: [{ id: 'call_2', type: 'function', function: { name: 'submit_decision', arguments: JSON.stringify(HOLD_INPUT) } }] }, 'tool_calls')),
+      ],
+      cap,
+    );
+    const provider = new OpenAiLoopProvider({ baseURL: 'https://example.invalid/v1beta/openai', model: 'gemini-x', fetch: fetchFn });
+    const r = await runSession({ snap: makeSnapshot(), provider, impls: fakeImpls() });
+    expect(r.outcome.end).toBe('HOLD');
+    const b1 = JSON.parse(cap[1]?.body ?? '{}') as { messages: Array<Record<string, any>> };
+    const asst = b1.messages.find((m) => m.role === 'assistant');
+    expect(asst?.tool_calls?.[0]).toEqual({ id: 'call_1', type: 'function', function: { name: 'vol_forecasts', arguments: '{"series":"S"}' }, extra_content: sig });
+  });
+
   it('finish_reason mapping and options', () => {
     expect(mapOpenAiStop('tool_calls', true, false)).toBe('tool_use');
     expect(mapOpenAiStop('stop', true, false)).toBe('tool_use');

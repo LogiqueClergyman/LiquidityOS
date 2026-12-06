@@ -13,7 +13,7 @@
  * - finish_reason: tool_calls → tool_use; stop WITH tool_calls → tool_use; stop → end_turn; length → max_tokens;
  *   content_filter (or a `refusal` message) → refusal; anything else → other.
  * - Assistant turns are resent as {role, content, tool_calls} built deterministically from the raw message (reasoning
- *   fields are recorded, never echoed). Tool results → one {role:'tool'} message per call, in order.
+ *   fields are recorded, never echoed; a tool call's `extra_content`, e.g. Gemini's thought signature, is resent as is). Tool results → one {role:'tool'} message per call, in order.
  * - Usage: prompt_tokens − cached_tokens = uncached input; cached_tokens = cache reads; completion_tokens (incl.
  *   reasoning_tokens) = output. Cost from our price table / the configured per-MTok prices, never the provider's.
  * - Retries at most `maxRetries` (default 1) on 5xx / timeout / connection errors; never on other 4xx. HTTP 429 is
@@ -70,6 +70,9 @@ interface WireToolCall {
   id?: string;
   type?: string;
   function?: { name?: string; arguments?: string };
+  /** Provider extension, resent verbatim: Gemini 3+ puts the tool call's thought signature here
+   *  ({google: {thought_signature}}), and multi-step function calling fails (400) without it. */
+  extra_content?: unknown;
 }
 
 interface WireMessage {
@@ -104,7 +107,7 @@ function assistantWire(m: Extract<LoopMessage, { role: 'assistant' }>): Record<s
   if (raw && typeof raw === 'object' && !Array.isArray(raw) && (raw.role === 'assistant' || 'tool_calls' in raw || 'content' in raw)) {
     const out: Record<string, unknown> = { role: 'assistant', content: raw.content ?? null };
     if (Array.isArray(raw.tool_calls) && raw.tool_calls.length > 0) {
-      out.tool_calls = raw.tool_calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.function?.name, arguments: c.function?.arguments ?? '' } }));
+      out.tool_calls = raw.tool_calls.map((c) => ({ id: c.id, type: 'function', function: { name: c.function?.name, arguments: c.function?.arguments ?? '' }, ...(c.extra_content !== undefined ? { extra_content: c.extra_content } : {}) }));
     }
     return out;
   }
