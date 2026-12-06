@@ -1,7 +1,7 @@
 {
  "version": 1,
- "generatedAt": "2026-12-06T06:08:51.628Z",
- "gitCommit": "80aaaee",
+ "generatedAt": "2026-12-06T08:41:23.083Z",
+ "gitCommit": "0764616",
  "title": "LiquidityOS — an autonomous LLM liquidity agent on Hedera",
  "disclaimer": "REPLAY numbers are simulated on historical Hedera mainnet data with the live agent loop and no lookahead; TESTNET numbers are real Hedera testnet transactions mirroring a $2,000 paper pot. None of these numbers are profit or a forecast.",
  "windows": [
@@ -567,6 +567,61 @@
    "file": "runs/holdout2-agent-gemini-4-hydrogen-wA-r1.json"
   },
   {
+   "runId": "holdout2-agent-gemini-4-hydrogen",
+   "kind": "replay",
+   "decider": "agent",
+   "model": "gemini-4-hydrogen",
+   "provider": "openai-compatible",
+   "window": "holdout2",
+   "start": 1772928000,
+   "end": 1780617600,
+   "days": 89,
+   "pass": 0,
+   "status": "done",
+   "promptVersion": "83550d8d",
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 1998.32,
+   "navEndUsd": 2082.74,
+   "excessVsHoldUsd": 203.08,
+   "excessVsUnmanagedUsd": 73.1,
+   "vsFarmerUsd": -171.5,
+   "worstWeekPct": 0.8,
+   "attribution": {
+    "feesUsd": 51.34,
+    "incentivesUsd": 231.89,
+    "stakingUsd": 2.28,
+    "costsUsd": 42.17
+   },
+   "sessions": 418,
+   "executed": 35,
+   "ruleFires": 12,
+   "deviating": 33,
+   "agreeing": 385,
+   "rejections": 10,
+   "forcedHolds": 0,
+   "llmCostUsd": 5.5219,
+   "tokens": {
+    "input": 4824876,
+    "output": 115083,
+    "cacheRead": 2711893
+   },
+   "requestStats": {
+    "requests": 687,
+    "failedAttempts": 198,
+    "retries": 0,
+    "unrecovered": 0,
+    "byCause": {
+     "http_503_flex": 107,
+     "timeout": 91
+    },
+    "waitMs": 0,
+    "tierFallbacks": 198
+   },
+   "runtimeSec": 11421.29,
+   "file": "runs/holdout2-agent-gemini-4-hydrogen.json"
+  },
+  {
    "runId": "agent-dev-dev_week-gemini-4-hydrogen",
    "kind": "replay",
    "decider": "agent",
@@ -626,17 +681,17 @@
    "provider": "openai-compatible",
    "window": "live",
    "start": 1796533335,
-   "end": 1796536936,
-   "days": 0.04,
+   "end": 1796544135,
+   "days": 0.13,
    "pass": 0,
    "status": "running",
    "promptVersion": null,
    "appetite": "balanced",
    "riskBudgetPct": 3,
    "navStartUsd": 1999.31,
-   "navEndUsd": 1994.14,
-   "excessVsHoldUsd": -0.33,
-   "excessVsUnmanagedUsd": -0.23,
+   "navEndUsd": 1994.3,
+   "excessVsHoldUsd": 0.1,
+   "excessVsUnmanagedUsd": -0.64,
    "vsFarmerUsd": null,
    "worstWeekPct": null,
    "attribution": {
@@ -713,6 +768,26 @@
   "treasuryAccount": "0.0.11735399",
   "hcsTopic": "0.0.11735401",
   "receipts": [
+   {
+    "seq": 40,
+    "runId": "live-agent-agent-1796533335",
+    "ts": 1796544135,
+    "label": "HOLD · PASS · NAV $1994.30",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796544259.313767431"
+    ]
+   },
+   {
+    "seq": 39,
+    "runId": "live-agent-agent-1796533335",
+    "ts": 1796540536,
+    "label": "HOLD · PASS · NAV $1998.39",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796540879.037438931"
+    ]
+   },
    {
     "seq": 38,
     "runId": "live-agent-agent-1796533335",
