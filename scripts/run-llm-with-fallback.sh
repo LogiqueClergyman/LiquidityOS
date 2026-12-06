@@ -27,7 +27,7 @@ say() { echo "[$(date -u +%FT%TZ)] $*" | tee -a "$LOG"; }
 ping() { npx tsx scripts/llm-ping.ts --llm-profile "$1" >>"$LOG" 2>&1; }
 
 run() { # $1 profile, $2 extra flag
-  local out="data/logs/fallback-run-$1-$(date -u +%Y%m%dT%H%M%S).log"
+  local out="data/logs/fallback-run-$1-$(date -u +%Y%m%dT%H%M%S)-$$.log"
   say "run: --llm-profile $1 ${ARGS[*]} $2 → $out"
   npx tsx scripts/replay-agent.ts "${ARGS[@]}" --llm-profile "$1" $2 >"$out" 2>&1
   local code=$?
