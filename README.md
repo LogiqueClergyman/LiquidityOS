@@ -6,16 +6,19 @@ ETHGlobal Agentic Markets, Hedera track "Smartest DeFi Agent".
 **An LLM agent that investigates with its own tools, refuses risk above a hard budget, acts only when an option
 clearly beats holding, and leaves a public, re-checkable receipt for every decision.**
 
-![One real decision, end to end](showcase/anatomy.svg)
+**Live web app for judges: https://logiqueclergyman.github.io/LiquidityOS/**
 
-![What the agent caught](showcase/insights.svg)
+- **Overview**: held-out results per model (engine alone, NVIDIA Nemotron 3.5 Super, Gemini 4 Hydrogen) against hold,
+  the naive farmer and a passive LP, each worst week against the 3% risk budget, cost per week.
+- **Run explorer**: every session on the timeline. Click one to see what the LLM chose, what the engine would have
+  picked, its justification, the tools it used, and the realized value of the choice 1 day and 7 days later.
+- **Compare models**: the same window and pot for every decider, with consistency across repeated passes.
+- **Live**: the agent running now on mainnet data with Hedera testnet execution and HCS receipts.
 
-![Risk first, then value](showcase/scoreboard.svg)
-
-Every decision, week by week: [held-out week A](showcase/timeline-h2a.svg) ·
-[held-out week B](showcase/timeline-h2b.svg) · [development week](showcase/timeline-dev.svg) ·
-[decision mix](showcase/decisions.svg) · all in one page: `showcase/index.html` (regenerate with
-`npx tsx scripts/build-showcase.ts`).
+The app is static and draws every chart in the browser from exported JSON (`app/data/`, contract in
+`src/export/contract.ts`). Refresh the data with `npx tsx scripts/export-data.ts` and publish with
+`scripts/deploy-pages.sh`. Served by the local API (`npm run api`, then http://127.0.0.1:8787/), the same app also
+shows live stats and the owner config (`GET/PUT /api/agent-config`, control token, server-side hard limits).
 
 > **Labels used everywhere (README, dashboard, logs):**
 > **LIVE TESTNET** = real Hedera testnet transactions; their values are economically meaningless.
