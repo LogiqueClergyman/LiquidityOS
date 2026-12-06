@@ -48,12 +48,59 @@ export interface OpenAiLoopOptions {
   /** Retries on HTTP 429 only (not billed), after Retry-After (capped) or 2 s × 2^n. Default 0 (429 → error).
    *  For rate-limited free tiers (NVIDIA NIM trial, Groq); the request bytes are unchanged, so verify is unaffected. */
   rateLimitRetries?: number;
+  /** Retries on 5xx / timeout / connection errors WITH exponential back-off (5 s × 2^(n−1), capped at 120 s, or
+   *  Retry-After). When set it replaces `maxRetries` (immediate single retry). For sheddable tiers (Gemini Flex: 503
+   *  at capacity). A retried timeout may have been billed. */
+  transientRetries?: number;
   /** Test hook for the 429 back-off wait. */
   sleep?: (ms: number) => Promise<void>;
 }
 
 /** Max wait for one 429 back-off. */
 export const RATE_LIMIT_MAX_WAIT_MS = 30_000;
+/** Max wait for one transient (5xx / timeout / network) back-off. */
+export const TRANSIENT_MAX_WAIT_MS = 120_000;
+
+/** Transient back-off: Retry-After when present, else 5 s × 2^(n−1); capped. */
+export function transientWaitMs(retryAfter: string | null, n: number, now = Date.now()): number {
+  if (retryAfter) {
+    const s = Number(retryAfter);
+    if (Number.isFinite(s) && s >= 0) return Math.min(TRANSIENT_MAX_WAIT_MS, Math.ceil(s * 1000));
+    const t = Date.parse(retryAfter);
+    if (Number.isFinite(t)) return Math.min(TRANSIENT_MAX_WAIT_MS, Math.max(0, t - now));
+  }
+  return Math.min(TRANSIENT_MAX_WAIT_MS, 5000 * 2 ** Math.max(0, n - 1));
+}
+
+/**
+ * Request reliability counters of a provider (cumulative; diff two snapshots for one run). `requests` = send() calls;
+ * `failedAttempts` = HTTP attempts that failed (429, 5xx, timeout, network, bad response), before any retry;
+ * `retries` = attempts re-sent; `unrecovered` = send() calls that still threw after every retry (→ the session holds).
+ */
+export interface LlmRequestStats {
+  requests: number;
+  ok: number;
+  failedAttempts: number;
+  retries: number;
+  unrecovered: number;
+  byCause: Record<string, number>;
+  waitMs: number;
+}
+
+export function emptyRequestStats(): LlmRequestStats {
+  return { requests: 0, ok: 0, failedAttempts: 0, retries: 0, unrecovered: 0, byCause: {}, waitMs: 0 };
+}
+
+/** b − a (per-run stats from two cumulative snapshots). */
+export function diffRequestStats(a: LlmRequestStats | null | undefined, b: LlmRequestStats): LlmRequestStats {
+  const z = a ?? emptyRequestStats();
+  const byCause: Record<string, number> = {};
+  for (const [k, v] of Object.entries(b.byCause)) {
+    const d = v - (z.byCause[k] ?? 0);
+    if (d) byCause[k] = d;
+  }
+  return { requests: b.requests - z.requests, ok: b.ok - z.ok, failedAttempts: b.failedAttempts - z.failedAttempts, retries: b.retries - z.retries, unrecovered: b.unrecovered - z.unrecovered, byCause, waitMs: b.waitMs - z.waitMs };
+}
 
 /** 429 back-off: Retry-After seconds (or HTTP date) when present, else 2 s × 2^(n−1); capped. */
 export function rateLimitWaitMs(retryAfter: string | null, n: number, now = Date.now()): number {
@@ -168,6 +215,7 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
   private readonly opts: OpenAiLoopOptions;
   private readonly fetchFn: typeof fetch;
   private last: { body: string; rawBody: string } | null = null;
+  private readonly stats: LlmRequestStats = emptyRequestStats();
 
   constructor(opts: OpenAiLoopOptions) {
     if (!opts.baseURL) throw new LlmProviderError('openai-compatible loop provider needs a base URL', { kind: 'config' });
@@ -188,7 +236,18 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
       extraBody: this.opts.extraBody ?? null,
       price: this.opts.price ?? null,
       ...(this.opts.rateLimitRetries ? { rateLimitRetries: this.opts.rateLimitRetries } : {}),
+      ...(this.opts.transientRetries !== undefined ? { transientRetries: this.opts.transientRetries } : {}),
     };
+  }
+
+  /** Cumulative request reliability counters (a copy). */
+  requestStats(): LlmRequestStats {
+    return { ...this.stats, byCause: { ...this.stats.byCause } };
+  }
+
+  private failed(cause: string): void {
+    this.stats.failedAttempts += 1;
+    this.stats.byCause[cause] = (this.stats.byCause[cause] ?? 0) + 1;
   }
 
   buildBody(req: LoopRequest): Record<string, unknown> {
@@ -235,20 +294,29 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
     const body = this.buildBody(req);
     const bodyText = JSON.stringify(body);
     const timeout = req.timeoutMs ?? this.opts.timeoutMs ?? 60_000;
-    const maxRetries = this.opts.maxRetries ?? 1;
+    const backoff = this.opts.transientRetries !== undefined;
+    const maxRetries = backoff ? Math.max(0, Math.floor(this.opts.transientRetries ?? 0)) : (this.opts.maxRetries ?? 1);
     const maxRateLimit = Math.max(0, Math.floor(this.opts.rateLimitRetries ?? 0));
     const sleep = this.opts.sleep ?? ((ms: number) => new Promise<void>((res) => setTimeout(res, ms)));
     const started = Date.now();
     let attempts = 0;
     let rateLimited = 0;
+    let retryAfter: string | null = null;
+    this.stats.requests += 1;
     for (;;) {
       attempts += 1;
+      retryAfter = null;
       try {
         const r = await this.post(bodyText, timeout, attempts);
+        retryAfter = r.retryAfter;
         if (r.status === 429 && rateLimited < maxRateLimit) {
           rateLimited += 1;
           attempts -= 1; // a 429 is not an attempt against maxRetries (not billed, never processed)
-          await sleep(rateLimitWaitMs(r.retryAfter, rateLimited));
+          this.failed('http_429');
+          this.stats.retries += 1;
+          const w = rateLimitWaitMs(r.retryAfter, rateLimited);
+          this.stats.waitMs += w;
+          await sleep(w);
           continue;
         }
         if (r.status === 202) {
@@ -305,10 +373,21 @@ export class OpenAiLoopProvider implements ToolLoopProvider {
         const rid = parsed.id ?? r.requestId;
         if (rid) out.requestId = rid;
         this.last = { body: bodyText, rawBody: r.text };
+        this.stats.ok += 1;
         return out;
       } catch (e) {
         const err = e instanceof LlmProviderError ? e : new LlmProviderError(e instanceof Error ? e.message : String(e), { kind: 'bad_response', attempts, cause: e });
-        if (err.retryable && attempts <= maxRetries) continue;
+        this.failed(err.status !== undefined ? `http_${err.status}` : err.kind);
+        if (err.retryable && attempts <= maxRetries) {
+          this.stats.retries += 1;
+          if (backoff) {
+            const w = transientWaitMs(retryAfter, attempts);
+            this.stats.waitMs += w;
+            await sleep(w);
+          }
+          continue;
+        }
+        this.stats.unrecovered += 1;
         throw err;
       }
     }

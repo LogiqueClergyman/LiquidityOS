@@ -468,6 +468,8 @@ export interface ToolLoopProvider {
   /** Per-request worst-case cost estimate (for LlmBudget.reserve). */
   worstCaseUsd(req: LoopRequest): number;
   send(req: LoopRequest): Promise<LoopResponse>;
+  /** Cumulative request reliability counters (requests, failed attempts, retries, unrecovered), when tracked. */
+  requestStats?(): { requests: number; ok: number; failedAttempts: number; retries: number; unrecovered: number; byCause: Record<string, number>; waitMs: number };
 }
 
 /** How a session ended. */

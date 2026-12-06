@@ -417,6 +417,8 @@ export function printSummary(rep: AgentReplayReport, out: (s: string) => void): 
   const f = rep.strategies.farmer_p2_w1;
   const ww = rep.worstWeek[rep.agentKey];
   if (!m) return;
+  const rs = rep.requestStats as { requests: number; failedAttempts: number; retries: number; unrecovered: number; byCause: Record<string, number>; waitMs: number } | null | undefined;
+  if (rs) out(`LLM requests ${rs.requests}: failed attempts ${rs.failedAttempts} ${JSON.stringify(rs.byCause)}, retries ${rs.retries} (back-off ${(rs.waitMs / 1000).toFixed(0)} s), unrecovered ${rs.unrecovered}`);
   out(
     `done ${rep.runId}: vs hold ${m.excessVsHoldUsd.toFixed(2)}, vs unmanaged ${m.excessVsUnmanagedUsd?.toFixed(2) ?? '–'}, vs farmer ${f ? (m.excessVsHoldUsd - f.excessVsHoldUsd).toFixed(2) : '–'}; fees ${m.attribution.feesUsd.toFixed(2)} incentives ${m.attribution.incentivesUsd.toFixed(2)} staking ${m.attribution.stakingUsd.toFixed(2)} costs ${m.attribution.costsUsd.toFixed(2)}; sessions ${rep.process.sessions}, executed ${rep.process.executedSessions}, rule fires ${rep.process.ruleFires}; worst week ${ww?.worstPctNav?.toFixed(2) ?? '–'}% (budget ${rep.riskBudget.worstWeekPctNav}%); ${rep.runtimeSec.toFixed(0)} s`,
   );

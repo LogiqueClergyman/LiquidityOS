@@ -10,7 +10,7 @@ import { LlmProviderError } from '../../src/agent/llm/types.ts';
 import type { LoopRequest } from '../../src/agentic/contract.ts';
 import { AnthropicLoopProvider, anthropicLoopProfile, buildAnthropicLoopBody, mapAnthropicStop } from '../../src/agentic/llm/anthropic-loop.ts';
 import { replayScript, ScriptedProvider } from '../../src/agentic/llm/scripted.ts';
-import { mapOpenAiStop, OpenAiLoopProvider, rateLimitWaitMs, usageFromOpenAi } from '../../src/agentic/llm/openai-loop.ts';
+import { diffRequestStats, mapOpenAiStop, OpenAiLoopProvider, rateLimitWaitMs, transientWaitMs, usageFromOpenAi } from '../../src/agentic/llm/openai-loop.ts';
 import { createLoopProvider, parseOpenAiCompatKnobs } from '../../src/agentic/llm/factory.ts';
 import { runSession } from '../../src/agentic/session/loop.ts';
 import { SYSTEM_PROMPT } from '../../src/agentic/session/prompt.ts';
@@ -338,7 +338,10 @@ describe('createLoopProvider (env → provider, no secrets echoed)', () => {
     ).toEqual({ reasoningEffort: null, parallelToolCallsParam: false, strictTools: false, tokenParam: 'max_completion_tokens', rateLimitRetries: 3 });
     expect(parseOpenAiCompatKnobs({ OPENAI_COMPAT_REASONING_EFFORT: 'Medium', OPENAI_COMPAT_STRICT_TOOLS: '' })).toEqual({ reasoningEffort: 'medium' });
     expect(() => parseOpenAiCompatKnobs({ OPENAI_COMPAT_REASONING_EFFORT: 'max' })).toThrow(/OPENAI_COMPAT_REASONING_EFFORT/);
-    expect(() => parseOpenAiCompatKnobs({ OPENAI_COMPAT_RATE_LIMIT_RETRIES: '9' })).toThrow(/0\.\.5/);
+    expect(() => parseOpenAiCompatKnobs({ OPENAI_COMPAT_RATE_LIMIT_RETRIES: '11' })).toThrow(/0\.\.10/);
+    expect(parseOpenAiCompatKnobs({ OPENAI_COMPAT_TRANSIENT_RETRIES: '6', OPENAI_COMPAT_SERVICE_TIER: 'Flex' })).toEqual({ transientRetries: 6, serviceTier: 'flex' });
+    expect(() => parseOpenAiCompatKnobs({ OPENAI_COMPAT_SERVICE_TIER: 'cheap' })).toThrow(/OPENAI_COMPAT_SERVICE_TIER/);
+    expect(() => parseOpenAiCompatKnobs({ OPENAI_COMPAT_TRANSIENT_RETRIES: '-1' })).toThrow(/0\.\.10/);
     expect(() => parseOpenAiCompatKnobs({ OPENAI_COMPAT_TOKEN_PARAM: 'tokens' })).toThrow(LlmProviderError);
 
     const env = { ...base, LLM_PROVIDER: 'openai-compatible' as const, OPENAI_COMPAT_BASE_URL: 'http://x', LLM_MODEL: 'm' };
@@ -371,5 +374,42 @@ describe('createLoopProvider (env → provider, no secrets echoed)', () => {
     const p2 = new OpenAiLoopProvider({ baseURL: 'http://x', model: 'm', rateLimitRetries: 1, sleep: async () => {}, fetch: mockFetch([rl, rl, ok], cap2) });
     await expect(p2.send(req)).rejects.toMatchObject({ kind: 'http', status: 429 });
     expect(cap2).toHaveLength(2);
+  });
+
+  it('service tier knob → service_tier in the body; transient retries back off and are counted', async () => {
+    const env = { ...base, LLM_PROVIDER: 'openai-compatible' as const, OPENAI_COMPAT_BASE_URL: 'http://x', LLM_MODEL: 'm' };
+    const flex = createLoopProvider(env, { envKnobs: { serviceTier: 'flex', transientRetries: 3 } }) as OpenAiLoopProvider;
+    const req: LoopRequest = { system: 's', tools: [], messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }], maxTokens: 10, staticCacheTtl: '5m' };
+    expect(flex.buildBody(req).service_tier).toBe('flex');
+    expect(flex.settings()).toMatchObject({ extraBody: { service_tier: 'flex' }, transientRetries: 3 });
+    expect(transientWaitMs(null, 1)).toBe(5000);
+    expect(transientWaitMs(null, 3)).toBe(20_000);
+    expect(transientWaitMs(null, 9)).toBe(120_000);
+    expect(transientWaitMs('7', 1)).toBe(7000);
+
+    const waits: number[] = [];
+    const cap: Captured[] = [];
+    const unavailable = (): Response => new Response(JSON.stringify({ error: { message: 'at capacity' } }), { status: 503, headers: { 'content-type': 'application/json' } });
+    const rl = (): Response => new Response(JSON.stringify({ error: { message: 'rate' } }), { status: 429, headers: { 'content-type': 'application/json', 'retry-after': '1' } });
+    const ok = (): Response => new Response(JSON.stringify(oaiResponse({ content: 'hello' }, 'stop')), { status: 200, headers: { 'content-type': 'application/json' } });
+    const p = new OpenAiLoopProvider({ baseURL: 'http://x', model: 'm', transientRetries: 3, rateLimitRetries: 2, sleep: async (ms) => void waits.push(ms), fetch: mockFetch([unavailable, rl, unavailable, ok], cap) });
+    const s0 = p.requestStats();
+    expect((await p.send(req)).stopReason).toBe('end_turn');
+    expect(cap).toHaveLength(4);
+    expect(waits).toEqual([5000, 1000, 10_000]);
+    const s1 = p.requestStats();
+    expect(s1).toEqual({ requests: 1, ok: 1, failedAttempts: 3, retries: 3, unrecovered: 0, byCause: { http_503: 2, http_429: 1 }, waitMs: 16_000 });
+
+    // exhausted: the request is unrecovered (the session then holds)
+    const p2 = new OpenAiLoopProvider({ baseURL: 'http://x', model: 'm', transientRetries: 1, sleep: async () => {}, fetch: mockFetch([unavailable, unavailable, ok], []) });
+    await expect(p2.send(req)).rejects.toMatchObject({ kind: 'http', status: 503 });
+    expect(p2.requestStats()).toMatchObject({ requests: 1, ok: 0, failedAttempts: 2, retries: 1, unrecovered: 1 });
+    // 4xx other than 429 is never retried
+    const p3 = new OpenAiLoopProvider({ baseURL: 'http://x', model: 'm', transientRetries: 5, sleep: async () => {}, fetch: mockFetch([json(400, { error: { message: 'bad' } }), ok], []) });
+    await expect(p3.send(req)).rejects.toMatchObject({ status: 400 });
+    expect(p3.requestStats()).toMatchObject({ failedAttempts: 1, retries: 0, unrecovered: 1, byCause: { http_400: 1 } });
+    // per-run diff of cumulative snapshots
+    expect(diffRequestStats(s0, s1)).toEqual(s1);
+    expect(diffRequestStats(s1, s1)).toEqual({ requests: 0, ok: 0, failedAttempts: 0, retries: 0, unrecovered: 0, byCause: {}, waitMs: 0 });
   });
 });

@@ -35,7 +35,11 @@ export interface CreateLoopProviderOptions {
  *    OPENAI_COMPAT_PARALLEL_TOOL_CALLS_PARAM  0|false|omit             (→ `parallel_tool_calls` not sent)
  *    OPENAI_COMPAT_STRICT_TOOLS       0|false                           (→ tools sent with strict:false)
  *    OPENAI_COMPAT_TOKEN_PARAM        max_tokens|max_completion_tokens
- *    OPENAI_COMPAT_RATE_LIMIT_RETRIES 0..5                              (429 back-off retries; default 0)
+ *    OPENAI_COMPAT_RATE_LIMIT_RETRIES 0..10                             (429 back-off retries; default 0)
+ *    OPENAI_COMPAT_TRANSIENT_RETRIES  0..10                             (5xx / timeout / network retries with
+ *                                                                        exponential back-off; default: 1 immediate)
+ *    OPENAI_COMPAT_SERVICE_TIER       flex|priority|default|auto        (→ `service_tier`; Gemini Flex = 50% price,
+ *                                                                        sheddable: pair with retries + long timeout)
  *  Explicit caller options win over these; these win over the code defaults. Invalid values throw (config error). */
 export interface OpenAiCompatEnvKnobs {
   reasoningEffort?: ReasoningEffort | null;
@@ -43,7 +47,11 @@ export interface OpenAiCompatEnvKnobs {
   strictTools?: boolean;
   tokenParam?: 'max_tokens' | 'max_completion_tokens';
   rateLimitRetries?: number;
+  transientRetries?: number;
+  serviceTier?: 'flex' | 'priority' | 'default' | 'auto';
 }
+
+const SERVICE_TIERS = ['flex', 'priority', 'default', 'auto'] as const;
 
 const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high'] as const;
 
@@ -85,8 +93,20 @@ export function parseOpenAiCompatKnobs(src: Record<string, string | undefined>):
   const rl = val('OPENAI_COMPAT_RATE_LIMIT_RETRIES');
   if (rl !== undefined) {
     const n = Number(rl);
-    if (!Number.isInteger(n) || n < 0 || n > 5) bad('OPENAI_COMPAT_RATE_LIMIT_RETRIES', rl, 'an integer 0..5');
+    if (!Number.isInteger(n) || n < 0 || n > 10) bad('OPENAI_COMPAT_RATE_LIMIT_RETRIES', rl, 'an integer 0..10');
     out.rateLimitRetries = n;
+  }
+  const tr = val('OPENAI_COMPAT_TRANSIENT_RETRIES');
+  if (tr !== undefined) {
+    const n = Number(tr);
+    if (!Number.isInteger(n) || n < 0 || n > 10) bad('OPENAI_COMPAT_TRANSIENT_RETRIES', tr, 'an integer 0..10');
+    out.transientRetries = n;
+  }
+  const sv = val('OPENAI_COMPAT_SERVICE_TIER');
+  if (sv !== undefined) {
+    const v = sv.toLowerCase();
+    if ((SERVICE_TIERS as readonly string[]).includes(v)) out.serviceTier = v as (typeof SERVICE_TIERS)[number];
+    else bad('OPENAI_COMPAT_SERVICE_TIER', sv, SERVICE_TIERS.join('|'));
   }
   return out;
 }
@@ -124,7 +144,8 @@ export function createLoopProvider(env: ProviderEnv, opts: CreateLoopProviderOpt
         ...(knobs.strictTools !== undefined ? { strictTools: knobs.strictTools } : {}),
         ...(knobs.tokenParam ? { tokenParam: knobs.tokenParam } : {}),
         ...(knobs.rateLimitRetries ? { rateLimitRetries: knobs.rateLimitRetries } : {}),
-        ...(opts.extraBody ? { extraBody: opts.extraBody } : {}),
+        ...(knobs.transientRetries !== undefined ? { transientRetries: knobs.transientRetries } : {}),
+        ...(opts.extraBody || knobs.serviceTier ? { extraBody: { ...(knobs.serviceTier ? { service_tier: knobs.serviceTier } : {}), ...(opts.extraBody ?? {}) } } : {}),
         ...(opts.headers ? { headers: opts.headers } : {}),
         ...(price ? { price } : {}),
       });

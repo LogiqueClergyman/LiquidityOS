@@ -26,6 +26,7 @@
 import { LlmBudget, utcDay, type ReserveMeta, type SettleMeta } from '../agent/budget.ts';
 import { StubProvider } from '../agent/llm/stub.ts';
 import { AGENT_ENGINE_VERSION, DEFAULT_APPETITE, DEFAULT_SESSION_LIMITS, RISK_BUDGETS, type RiskAppetite, type SessionLimits, type ToolLoopProvider } from '../agentic/contract.ts';
+import { diffRequestStats } from '../agentic/llm/openai-loop.ts';
 import { AGENT_SOURCE_SERIES } from '../agentic/snapshot.ts';
 import { AgentLoop, writeEarnMark, type CycleSummary, type LoopMode } from '../core/loop.ts';
 import type { AgentGradeJson, AgentTriggerConfig } from '../core/loop-agent.ts';
@@ -379,6 +380,7 @@ export async function runAgentReplay(o: RunAgentReplayOptions): Promise<AgentRep
   const clock: ReplayClock = { t: window.start };
   const budget = o.decider === 'agent' && o.budget ? new AgentRunBudget(db, clock, o.budget) : null;
   const limits: SessionLimits = { ...DEFAULT_SESSION_LIMITS, ...(o.limits ?? {}) };
+  const reqStats0 = o.decider === 'agent' ? (o.provider?.requestStats?.() ?? null) : null;
   const loop = AgentLoop.create({
     db: withImmediateTransactions(db),
     source: source.base,
@@ -499,6 +501,7 @@ export async function runAgentReplay(o: RunAgentReplayOptions): Promise<AgentRep
       graded: lr.graded,
       ...parts,
       budget: budget ? budget.summary() : null,
+      requestStats: o.decider === 'agent' && o.provider?.requestStats ? diffRequestStats(reqStats0, o.provider.requestStats()) : null,
       ruleFireBlocks: fireLog.counts,
       endPrices: { S: pEnd.S, R: pEnd.R },
       finalPot: adv.book,

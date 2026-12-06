@@ -297,13 +297,65 @@ let instance: DB | undefined;
 export function openDb(file = resolve(ROOT, 'data', 'liquidityos.db')): DB {
   if (instance) return instance;
   mkdirSync(resolve(file, '..'), { recursive: true });
-  const db = new Database(file);
+  const db = withStatementCache(new Database(file));
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = NORMAL');
   db.pragma('foreign_keys = ON');
   migrate(db);
   instance = db;
   return db;
+}
+
+const STMT_CACHE = Symbol.for('liquidityos.stmtCache');
+
+/** Default bound of the prepared-statement cache (distinct SQL texts; the codebase uses ~60). */
+export const STMT_CACHE_MAX = 512;
+
+/**
+ * Prepared-statement cache (2026-12-06 replay memory incident). better-sqlite3 13 keeps the native memory of every
+ * prepared statement until the database is closed, even after the JS object is garbage-collected: an agent replay
+ * prepares ~3,000 statements per simulated day (`db.prepare(sql).get(…)` in hot paths), measured as +110 MB RSS per day
+ * in MALLOC_SMALL with a flat JS heap, freed only by close(). With this cache the same 5-day replay stays flat.
+ *
+ * `db.prepare(sql)` returns one statement per SQL text (LRU-bounded for dynamic SQL). A hit resets the result mode
+ * (raw / pluck / expand off) and safe integers (off, the default), so a caller's mode never leaks to the next one; a busy
+ * statement (an open iterator) is never shared: that caller gets a fresh, uncached statement. Idempotent.
+ */
+export function withStatementCache(db: DB, max = STMT_CACHE_MAX): DB {
+  const tagged = db as DB & { [STMT_CACHE]?: Map<string, Database.Statement> };
+  if (tagged[STMT_CACHE]) return db;
+  const prepare = db.prepare.bind(db) as (sql: string) => Database.Statement;
+  const cache = new Map<string, Database.Statement>();
+  Object.defineProperty(tagged, STMT_CACHE, { value: cache, enumerable: false });
+  const cached = (sql: string): Database.Statement => {
+    const hit = cache.get(sql);
+    if (hit) {
+      if (hit.busy) return prepare(sql);
+      cache.delete(sql);
+      cache.set(sql, hit);
+      if (hit.reader) {
+        hit.raw(false);
+        hit.pluck(false);
+        hit.expand(false);
+      }
+      hit.safeIntegers(false);
+      return hit;
+    }
+    const st = prepare(sql);
+    cache.set(sql, st);
+    if (cache.size > max) {
+      const oldest = cache.keys().next().value;
+      if (oldest !== undefined) cache.delete(oldest);
+    }
+    return st;
+  };
+  Object.defineProperty(db, 'prepare', { value: cached, writable: true, configurable: true, enumerable: false });
+  return db;
+}
+
+/** Number of cached statements (tests / diagnostics); null when the DB has no statement cache. */
+export function statementCacheSize(db: DB): number | null {
+  return (db as DB & { [STMT_CACHE]?: Map<string, unknown> })[STMT_CACHE]?.size ?? null;
 }
 
 export function migrate(db: DB): void {
