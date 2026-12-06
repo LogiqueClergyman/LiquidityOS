@@ -23,6 +23,7 @@ import { stakeAccountTx, tokenAssociateTx } from './hedera-account.ts';
 import {
   decodePositions,
   decodeV2ExitAmounts,
+  decodeV2ExitPrincipal,
   decodeV2MintResult,
   deadlineAt,
   farmDepositCall,
@@ -371,10 +372,13 @@ export class PortfolioRail implements PortfolioRailApi {
   }
 
   async v2Exit(pool: V2PoolKey, serial: number, liquidity: bigint, decisionId?: string, slippageBps = 100): Promise<{ outcome: TxOutcome; expected: { amount0: bigint; amount1: bigint } }> {
-    const sim = await this.simulateExit(pool, serial, liquidity);
+    const data = v2ExitCall(this.exitArgs(serial, liquidity, 0n, 0n), this.a, pool).data;
+    const raw = await this.mirror.ethCall(longZero(this.a.npmId), data, { from: this.hotEvm });
+    const sim = decodeV2ExitAmounts(raw, liquidity); // collected: principal + fees
+    const principal = decodeV2ExitPrincipal(raw, liquidity); // what decreaseLiquidity's mins check
     const keep = BigInt(10_000 - Math.max(0, Math.min(9_999, Math.round(slippageBps))));
-    const min0 = (sim.amount0 * keep) / 10_000n;
-    const min1 = (sim.amount1 * keep) / 10_000n;
+    const min0 = (principal.amount0 * keep) / 10_000n;
+    const min1 = (principal.amount1 * keep) / 10_000n;
     const args = this.exitArgs(serial, liquidity, min0, min1);
     const spec = v2ExitCall(args, this.a, pool);
     const outcome = await this.submit(

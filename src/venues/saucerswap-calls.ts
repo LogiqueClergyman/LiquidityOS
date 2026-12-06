@@ -284,6 +284,18 @@ export function decodeV2ExitAmounts(callResult: string, liquidity: bigint): { am
   return { amount0: (c0[0] as bigint) + (c1[0] as bigint), amount1: (c0[1] as bigint) + (c1[1] as bigint) };
 }
 
+/**
+ * Principal removed by the exit multicall (the decreaseLiquidity result), excluding accrued fees. The slippage mins of
+ * decreaseLiquidity apply to these amounts only: mins computed from the collected total (principal + fees) revert with
+ * "Price slippage check" once fees exceed the slippage share (2026-12-06 live incident, position #538).
+ */
+export function decodeV2ExitPrincipal(callResult: string, liquidity: bigint): { amount0: bigint; amount1: bigint } {
+  if (liquidity <= 0n) return { amount0: 0n, amount1: 0n };
+  const [results] = npmIface.decodeFunctionResult('multicall', callResult) as unknown as [string[]];
+  const d = npmIface.decodeFunctionResult('decreaseLiquidity', results[0]!);
+  return { amount0: d[0] as bigint, amount1: d[1] as bigint };
+}
+
 /** Decode the exit multicall result: USDC and HBAR collected. */
 export function decodeV2ExitResult(callResult: string, liquidity: bigint): { usdc: bigint; hbar: bigint } {
   const [results] = npmIface.decodeFunctionResult('multicall', callResult) as unknown as [string[]];

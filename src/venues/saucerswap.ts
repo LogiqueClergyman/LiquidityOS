@@ -17,6 +17,7 @@ import type { Executor, TxOutcome } from '../exec/tx.ts';
 import type { ClPoolState, CpPoolState } from '../types.ts';
 import {
   decodePositions,
+  decodeV2ExitPrincipal,
   decodeV2ExitResult,
   decodeV2MintResult,
   deadlineAt,
@@ -254,9 +255,11 @@ export class SaucerSwapRail {
   /** Exit a V2 position completely (or collect only when liquidity is 0). Mins = simulation × (1 − slippage), default 1%. */
   async v2Exit(serial: number, liquidity: bigint, decisionId?: string, slippageBps = 100): Promise<{ outcome: TxOutcome; expected: { usdc: bigint; hbar: bigint } }> {
     const sim = await this.v2SimulateExit(serial, liquidity);
+    // mins on the principal (decreaseLiquidity's check), never on principal + fees (see decodeV2ExitPrincipal)
+    const principal = decodeV2ExitPrincipal(await this.mirror.ethCall(NPM_EVM, v2ExitCall(this.exitArgs(serial, liquidity, 0n, 0n)).data, { from: this.hotEvm }), liquidity);
     const keep = BigInt(10_000 - Math.max(0, Math.min(9_999, Math.round(slippageBps))));
-    const min0 = (sim.usdc * keep) / 10_000n;
-    const min1 = (sim.hbar * keep) / 10_000n;
+    const min0 = (principal.amount0 * keep) / 10_000n;
+    const min1 = (principal.amount1 * keep) / 10_000n;
     const args = this.exitArgs(serial, liquidity, min0, min1);
     const spec = v2ExitCall(args);
     const outcome = await this.submit(
