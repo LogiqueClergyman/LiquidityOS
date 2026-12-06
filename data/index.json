@@ -1,0 +1,849 @@
+{
+ "version": 1,
+ "generatedAt": "2026-12-06T04:54:17.181Z",
+ "gitCommit": "9c77bdb",
+ "title": "LiquidityOS — an autonomous LLM liquidity agent on Hedera",
+ "disclaimer": "REPLAY numbers are simulated on historical Hedera mainnet data with the live agent loop and no lookahead; TESTNET numbers are real Hedera testnet transactions mirroring a $2,000 paper pot. None of these numbers are profit or a forecast.",
+ "windows": [
+  {
+   "key": "h2_week_a",
+   "title": "Held-out week A",
+   "start": 1775347200,
+   "end": 1775952000,
+   "heldOut": true,
+   "description": "Pre-registered HOLDOUT-2 week (2026-04-05 → 04-12); prompt and parameters frozen before any LLM saw it."
+  },
+  {
+   "key": "h2_week_b",
+   "title": "Held-out week B",
+   "start": 1778371200,
+   "end": 1778976000,
+   "heldOut": true,
+   "description": "Pre-registered HOLDOUT-2 week (2026-05-10 → 05-17); prompt and parameters frozen before any LLM saw it."
+  },
+  {
+   "key": "holdout2",
+   "title": "HOLDOUT-2 (13 weeks, continuous)",
+   "start": 1772928000,
+   "end": 1780617600,
+   "heldOut": true,
+   "description": "The whole second held-out window (2026-03-08 → 06-05), one continuous run with the frozen configuration."
+  },
+  {
+   "key": "dev_week",
+   "title": "Development week",
+   "start": 1794960000,
+   "end": 1795564800,
+   "heldOut": false,
+   "description": "A validation week used while developing the prompt (in-sample for the LLM)."
+  }
+ ],
+ "models": [
+  {
+   "id": "engine-earn-1.1.0",
+   "label": "Engine only (no LLM)",
+   "provider": "liquidityos",
+   "decider": "engine",
+   "priceInPerMTok": null,
+   "priceOutPerMTok": null,
+   "costNote": "$0 (no LLM)"
+  },
+  {
+   "id": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+   "label": "Nemotron 3.5 Super (NVIDIA)",
+   "provider": "nvidia",
+   "decider": "agent",
+   "priceInPerMTok": null,
+   "priceOutPerMTok": null,
+   "costNote": "$0 (NVIDIA trial credits)"
+  },
+  {
+   "id": "gemini-4-hydrogen",
+   "label": "Gemini 4 Hydrogen",
+   "provider": "google",
+   "decider": "agent",
+   "priceInPerMTok": 1.5,
+   "priceOutPerMTok": 7.5,
+   "costNote": null
+  }
+ ],
+ "runs": [
+  {
+   "runId": "agent-engine-dev_week",
+   "kind": "replay",
+   "decider": "engine",
+   "model": "engine-earn-1.1.0",
+   "provider": "engine",
+   "window": "dev_week",
+   "start": 1794960000,
+   "end": 1795564800,
+   "days": 7,
+   "pass": 0,
+   "status": "done",
+   "promptVersion": null,
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 2000,
+   "navEndUsd": 1765.99,
+   "excessVsHoldUsd": -101.55,
+   "excessVsUnmanagedUsd": 6.35,
+   "vsFarmerUsd": -129.69,
+   "worstWeekPct": 5.08,
+   "attribution": {
+    "feesUsd": 10.46,
+    "incentivesUsd": 17.1,
+    "stakingUsd": 0.37,
+    "costsUsd": 6.65
+   },
+   "sessions": 35,
+   "executed": 4,
+   "ruleFires": 4,
+   "deviating": 0,
+   "agreeing": 35,
+   "rejections": 0,
+   "forcedHolds": 0,
+   "llmCostUsd": 0,
+   "tokens": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0
+   },
+   "requestStats": null,
+   "runtimeSec": 302.08,
+   "file": "runs/agent-engine-dev_week.json"
+  },
+  {
+   "runId": "holdout2-engine-1.1-balanced-wA",
+   "kind": "replay",
+   "decider": "engine",
+   "model": "engine-earn-1.1.0",
+   "provider": "engine",
+   "window": "h2_week_a",
+   "start": 1775347200,
+   "end": 1775952000,
+   "days": 7,
+   "pass": 0,
+   "status": "done",
+   "promptVersion": null,
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 1998.69,
+   "navEndUsd": 2046.02,
+   "excessVsHoldUsd": 35.84,
+   "excessVsUnmanagedUsd": 11.66,
+   "vsFarmerUsd": 2.34,
+   "worstWeekPct": -1.86,
+   "attribution": {
+    "feesUsd": 4.69,
+    "incentivesUsd": 33.04,
+    "stakingUsd": 0.17,
+    "costsUsd": 2.6
+   },
+   "sessions": 32,
+   "executed": 2,
+   "ruleFires": 1,
+   "deviating": 0,
+   "agreeing": 32,
+   "rejections": 0,
+   "forcedHolds": 0,
+   "llmCostUsd": 0,
+   "tokens": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0
+   },
+   "requestStats": null,
+   "runtimeSec": 348.64,
+   "file": "runs/holdout2-engine-1.1-balanced-wA.json"
+  },
+  {
+   "runId": "holdout2-engine-1.1-balanced-wB",
+   "kind": "replay",
+   "decider": "engine",
+   "model": "engine-earn-1.1.0",
+   "provider": "engine",
+   "window": "h2_week_b",
+   "start": 1778371200,
+   "end": 1778976000,
+   "days": 7,
+   "pass": 0,
+   "status": "done",
+   "promptVersion": null,
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 1998.37,
+   "navEndUsd": 2016.04,
+   "excessVsHoldUsd": 32.6,
+   "excessVsUnmanagedUsd": 3.62,
+   "vsFarmerUsd": 2.13,
+   "worstWeekPct": -1.71,
+   "attribution": {
+    "feesUsd": 4.48,
+    "incentivesUsd": 28.37,
+    "stakingUsd": 0.16,
+    "costsUsd": 2.94
+   },
+   "sessions": 30,
+   "executed": 1,
+   "ruleFires": 1,
+   "deviating": 0,
+   "agreeing": 30,
+   "rejections": 0,
+   "forcedHolds": 0,
+   "llmCostUsd": 0,
+   "tokens": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0
+   },
+   "requestStats": null,
+   "runtimeSec": 303.38,
+   "file": "runs/holdout2-engine-1.1-balanced-wB.json"
+  },
+  {
+   "runId": "agent-dev-dev_week-nvidia-nemotron-3.5-super-vl-120b-a12b",
+   "kind": "replay",
+   "decider": "agent",
+   "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+   "provider": "openai-compatible",
+   "window": "dev_week",
+   "start": 1794960000,
+   "end": 1795564800,
+   "days": 7,
+   "pass": 0,
+   "status": "done",
+   "promptVersion": "83550d8d",
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 2000,
+   "navEndUsd": 1774.95,
+   "excessVsHoldUsd": -92.58,
+   "excessVsUnmanagedUsd": 15.31,
+   "vsFarmerUsd": -120.72,
+   "worstWeekPct": 4.63,
+   "attribution": {
+    "feesUsd": 10.99,
+    "incentivesUsd": 16.63,
+    "stakingUsd": 0.36,
+    "costsUsd": 2.71
+   },
+   "sessions": 40,
+   "executed": 3,
+   "ruleFires": 0,
+   "deviating": 7,
+   "agreeing": 33,
+   "rejections": 8,
+   "forcedHolds": 1,
+   "llmCostUsd": 0,
+   "tokens": {
+    "input": 517365,
+    "output": 564513,
+    "cacheRead": 1608656
+   },
+   "requestStats": null,
+   "runtimeSec": 4865.1,
+   "file": "runs/agent-dev-dev_week-nvidia-nemotron-3.5-super-vl-120b-a12b.json"
+  },
+  {
+   "runId": "holdout2-agent-nvidia-nemotron-3.5-super-vl-120b-a12b-wA",
+   "kind": "replay",
+   "decider": "agent",
+   "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+   "provider": "openai-compatible",
+   "window": "h2_week_a",
+   "start": 1775347200,
+   "end": 1775952000,
+   "days": 7,
+   "pass": 0,
+   "status": "done",
+   "promptVersion": "83550d8d",
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 1998.69,
+   "navEndUsd": 2042.17,
+   "excessVsHoldUsd": 31.98,
+   "excessVsUnmanagedUsd": 7.8,
+   "vsFarmerUsd": -1.51,
+   "worstWeekPct": -1.67,
+   "attribution": {
+    "feesUsd": 4.38,
+    "incentivesUsd": 30.3,
+    "stakingUsd": 0.18,
+    "costsUsd": 3.38
+   },
+   "sessions": 33,
+   "executed": 3,
+   "ruleFires": 1,
+   "deviating": 1,
+   "agreeing": 32,
+   "rejections": 1,
+   "forcedHolds": 0,
+   "llmCostUsd": 0,
+   "tokens": {
+    "input": 176053,
+    "output": 186339,
+    "cacheRead": 555008
+   },
+   "requestStats": null,
+   "runtimeSec": 1783.21,
+   "file": "runs/holdout2-agent-nvidia-nemotron-3.5-super-vl-120b-a12b-wA.json"
+  },
+  {
+   "runId": "holdout2-agent-nvidia-nemotron-3.5-super-vl-120b-a12b-wB",
+   "kind": "replay",
+   "decider": "agent",
+   "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+   "provider": "openai-compatible",
+   "window": "h2_week_b",
+   "start": 1778371200,
+   "end": 1778976000,
+   "days": 7,
+   "pass": 0,
+   "status": "done",
+   "promptVersion": "83550d8d",
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 1998.37,
+   "navEndUsd": 2016.04,
+   "excessVsHoldUsd": 32.6,
+   "excessVsUnmanagedUsd": 3.62,
+   "vsFarmerUsd": 2.13,
+   "worstWeekPct": -1.71,
+   "attribution": {
+    "feesUsd": 4.48,
+    "incentivesUsd": 28.37,
+    "stakingUsd": 0.16,
+    "costsUsd": 2.94
+   },
+   "sessions": 30,
+   "executed": 1,
+   "ruleFires": 1,
+   "deviating": 0,
+   "agreeing": 30,
+   "rejections": 0,
+   "forcedHolds": 0,
+   "llmCostUsd": 0,
+   "tokens": {
+    "input": 111673,
+    "output": 139055,
+    "cacheRead": 355552
+   },
+   "requestStats": null,
+   "runtimeSec": 1350.91,
+   "file": "runs/holdout2-agent-nvidia-nemotron-3.5-super-vl-120b-a12b-wB.json"
+  },
+  {
+   "runId": "holdout2-agent-gemini-4-hydrogen-wA",
+   "kind": "replay",
+   "decider": "agent",
+   "model": "gemini-4-hydrogen",
+   "provider": "openai-compatible",
+   "window": "h2_week_a",
+   "start": 1775347200,
+   "end": 1775952000,
+   "days": 7,
+   "pass": 0,
+   "status": "done",
+   "promptVersion": "83550d8d",
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 1998.69,
+   "navEndUsd": 2047.2,
+   "excessVsHoldUsd": 37.01,
+   "excessVsUnmanagedUsd": 12.83,
+   "vsFarmerUsd": 3.52,
+   "worstWeekPct": -1.92,
+   "attribution": {
+    "feesUsd": 5.93,
+    "incentivesUsd": 33.32,
+    "stakingUsd": 0.11,
+    "costsUsd": 2.87
+   },
+   "sessions": 32,
+   "executed": 2,
+   "ruleFires": 1,
+   "deviating": 1,
+   "agreeing": 31,
+   "rejections": 0,
+   "forcedHolds": 0,
+   "llmCostUsd": 0.5382,
+   "tokens": {
+    "input": 312835,
+    "output": 7394,
+    "cacheRead": 180127
+   },
+   "requestStats": null,
+   "runtimeSec": 616.87,
+   "file": "runs/holdout2-agent-gemini-4-hydrogen-wA.json"
+  },
+  {
+   "runId": "holdout2-agent-gemini-4-hydrogen-wB",
+   "kind": "replay",
+   "decider": "agent",
+   "model": "gemini-4-hydrogen",
+   "provider": "openai-compatible",
+   "window": "h2_week_b",
+   "start": 1778371200,
+   "end": 1778976000,
+   "days": 7,
+   "pass": 0,
+   "status": "done",
+   "promptVersion": "83550d8d",
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 1998.37,
+   "navEndUsd": 2005.7,
+   "excessVsHoldUsd": 22.26,
+   "excessVsUnmanagedUsd": -6.71,
+   "vsFarmerUsd": -8.21,
+   "worstWeekPct": -1.2,
+   "attribution": {
+    "feesUsd": 3.67,
+    "incentivesUsd": 22.7,
+    "stakingUsd": 0.18,
+    "costsUsd": 6.36
+   },
+   "sessions": 32,
+   "executed": 5,
+   "ruleFires": 1,
+   "deviating": 4,
+   "agreeing": 28,
+   "rejections": 1,
+   "forcedHolds": 0,
+   "llmCostUsd": 0.5953,
+   "tokens": {
+    "input": 348485,
+    "output": 8292,
+    "cacheRead": 138221
+   },
+   "requestStats": null,
+   "runtimeSec": 640.16,
+   "file": "runs/holdout2-agent-gemini-4-hydrogen-wB.json"
+  },
+  {
+   "runId": "live-agent-agent-1796513863",
+   "kind": "live",
+   "decider": "agent",
+   "model": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+   "provider": "openai-compatible",
+   "window": "live",
+   "start": 1796513863,
+   "end": 1796531864,
+   "days": 0.21,
+   "pass": 0,
+   "status": "running",
+   "promptVersion": null,
+   "appetite": "balanced",
+   "riskBudgetPct": 3,
+   "navStartUsd": 2001.4,
+   "navEndUsd": 1951.98,
+   "excessVsHoldUsd": -2.24,
+   "excessVsUnmanagedUsd": 11.23,
+   "vsFarmerUsd": null,
+   "worstWeekPct": null,
+   "attribution": {
+    "feesUsd": 0,
+    "incentivesUsd": 0,
+    "stakingUsd": 0,
+    "costsUsd": 0
+   },
+   "sessions": 4,
+   "executed": 1,
+   "ruleFires": 2,
+   "deviating": 1,
+   "agreeing": 3,
+   "rejections": 0,
+   "forcedHolds": 0,
+   "llmCostUsd": 0,
+   "tokens": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0
+   },
+   "requestStats": null,
+   "runtimeSec": null,
+   "file": "runs/live-agent-agent-1796513863.json"
+  }
+ ],
+ "live": {
+  "network": "testnet",
+  "hotAccount": "0.0.11735398",
+  "treasuryAccount": "0.0.11735399",
+  "hcsTopic": "0.0.11735401",
+  "receipts": [
+   {
+    "seq": 36,
+    "runId": "live-agent-agent-1796513863",
+    "ts": 1796531864,
+    "label": "HOLD · PASS · NAV $1951.98",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796532003.907398419"
+    ]
+   },
+   {
+    "seq": 35,
+    "runId": "live-agent-agent-1796513863",
+    "ts": 1796528264,
+    "label": "HOLD · PASS · NAV $1965.29",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796528385.907663118"
+    ]
+   },
+   {
+    "seq": 34,
+    "runId": "live-agent-agent-1796513863",
+    "ts": 1796524664,
+    "label": "HOLD · PASS · NAV $1973.51",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796524837.654542479"
+    ]
+   },
+   {
+    "seq": 33,
+    "runId": "live-agent-agent-1796513863",
+    "ts": 1796522864,
+    "label": "HOLD · REJECT:MIRROR_LAG · NAV $1974.91",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796523197.305393813"
+    ]
+   },
+   {
+    "seq": 32,
+    "runId": "live-agent-agent-1796513863",
+    "ts": 1796521064,
+    "label": "HOLD · PASS · NAV $1983.28",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796521518.515515588"
+    ]
+   },
+   {
+    "seq": 31,
+    "runId": "live-agent-agent-1796513863",
+    "ts": 1796520163,
+    "label": "RULE (executed on testnet) · PASS · NAV $1997.26",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796520184.402635989",
+     "0.0.11735398@1796520169.260556638",
+     "0.0.11735398@1796520176.978476021"
+    ]
+   },
+   {
+    "seq": 30,
+    "runId": "live-agent-agent-1796513863",
+    "ts": 1796519564,
+    "label": "HOLD · REJECT:MIRROR_LAG · NAV $2007.14",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796519891.519425702"
+    ]
+   },
+   {
+    "seq": 29,
+    "runId": "live-agent-agent-1796513863",
+    "ts": 1796517464,
+    "label": "HOLD · REJECT:COOLDOWN · NAV $2048.97",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796517939.842174407"
+    ]
+   },
+   {
+    "seq": 28,
+    "runId": "live-agent-agent-1796513863",
+    "ts": 1796517163,
+    "label": "RULE (executed on testnet) · PASS · NAV $2038.74",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796517202.855417331",
+     "0.0.11735398@1796517185.808816744",
+     "0.0.11735398@1796517196.325767093"
+    ]
+   },
+   {
+    "seq": 27,
+    "runId": "live-agent-agent-1796513863",
+    "ts": 1796516264,
+    "label": "HOLD · REJECT:MIRROR_LAG · NAV $2040.76",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796516936.841279849"
+    ]
+   },
+   {
+    "seq": 26,
+    "runId": "live-agent-agent-1796513863",
+    "ts": 1796513863,
+    "label": "PROPOSE (executed on testnet) · COSIGN:AUTO · NAV $2001.40",
+    "verified": "27/27",
+    "txIds": [
+     "0.0.11735398@1796514184.083620138",
+     "0.0.11735398@1796514164.306805127",
+     "0.0.11735398@1796514171.773619229",
+     "0.0.11735398@1796514178.691698223"
+    ]
+   },
+   {
+    "seq": 25,
+    "runId": "live-agent-agent-1796512738",
+    "ts": 1796512738,
+    "label": "PROPOSE (executed on testnet) · COSIGN:AUTO · NAV $1994.92",
+    "verified": "28/28",
+    "txIds": [
+     "0.0.11735398@1796513134.938368946",
+     "#4:02c7c082650f9e22b48ab82fe58d7655"
+    ]
+   },
+   {
+    "seq": 24,
+    "runId": "live-agent-agent-1796512235",
+    "ts": 1796512235,
+    "label": "PROPOSE · REJECT:SNAPSHOT_STALE · NAV $2002.26",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796512598.006858083"
+    ]
+   },
+   {
+    "seq": 23,
+    "runId": "live-1796438286",
+    "ts": 1796510287,
+    "label": "? · PASS · NAV $2163.81",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796510297.614979256"
+    ]
+   },
+   {
+    "seq": 22,
+    "runId": "live-1796438286",
+    "ts": 1796506686,
+    "label": "? · REJECT:MIRROR_LAG · NAV $2092.44",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796506684.895091102"
+    ]
+   },
+   {
+    "seq": 21,
+    "runId": "live-1796438286",
+    "ts": 1796503087,
+    "label": "? · PASS · NAV $2063.77",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796503084.519077876"
+    ]
+   },
+   {
+    "seq": 20,
+    "runId": "live-1796438286",
+    "ts": 1796499487,
+    "label": "? · PASS · NAV $2048.11",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796499490.457789398"
+    ]
+   },
+   {
+    "seq": 19,
+    "runId": "live-1796438286",
+    "ts": 1796495887,
+    "label": "? · PASS · NAV $2050.54",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796495885.628133443"
+    ]
+   },
+   {
+    "seq": 18,
+    "runId": "live-1796438286",
+    "ts": 1796492287,
+    "label": "? · PASS · NAV $2058.28",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796492291.981255604"
+    ]
+   },
+   {
+    "seq": 17,
+    "runId": "live-1796438286",
+    "ts": 1796488687,
+    "label": "? · PASS · NAV $2024.70",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796488765.493581571"
+    ]
+   },
+   {
+    "seq": 16,
+    "runId": "live-1796438286",
+    "ts": 1796485087,
+    "label": "? · PASS · NAV $2031.25",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796485090.703049883"
+    ]
+   },
+   {
+    "seq": 15,
+    "runId": "live-1796438286",
+    "ts": 1796481487,
+    "label": "? · PASS · NAV $2031.89",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796481488.032399519"
+    ]
+   },
+   {
+    "seq": 14,
+    "runId": "live-1796438286",
+    "ts": 1796477887,
+    "label": "? · PASS · NAV $2002.07",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796477896.250192569"
+    ]
+   },
+   {
+    "seq": 13,
+    "runId": "live-1796438286",
+    "ts": 1796474287,
+    "label": "? · PASS · NAV $1998.53",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796474286.922845974"
+    ]
+   },
+   {
+    "seq": 12,
+    "runId": "live-1796438286",
+    "ts": 1796470687,
+    "label": "? · PASS · NAV $2017.19",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796470688.647397519"
+    ]
+   },
+   {
+    "seq": 11,
+    "runId": "live-1796438286",
+    "ts": 1796467087,
+    "label": "? · PASS · NAV $2030.46",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796467086.481192165"
+    ]
+   },
+   {
+    "seq": 10,
+    "runId": "live-1796438286",
+    "ts": 1796463487,
+    "label": "? · PASS · NAV $2020.92",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796463488.586284851"
+    ]
+   },
+   {
+    "seq": 9,
+    "runId": "live-1796438286",
+    "ts": 1796459887,
+    "label": "? · PASS · NAV $2038.07",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796459888.178909742"
+    ]
+   },
+   {
+    "seq": 8,
+    "runId": "live-1796438286",
+    "ts": 1796456287,
+    "label": "? · PASS · NAV $2035.48",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796456284.394834013"
+    ]
+   },
+   {
+    "seq": 7,
+    "runId": "live-1796438286",
+    "ts": 1796452687,
+    "label": "? · PASS · NAV $2032.21",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796452685.234853114"
+    ]
+   },
+   {
+    "seq": 6,
+    "runId": "live-1796438286",
+    "ts": 1796449086,
+    "label": "? · PASS · NAV $2029.06",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796449083.143012078"
+    ]
+   },
+   {
+    "seq": 5,
+    "runId": "live-1796438286",
+    "ts": 1796445487,
+    "label": "? · PASS · NAV $2029.01",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796445486.253424099"
+    ]
+   },
+   {
+    "seq": 4,
+    "runId": "live-1796438286",
+    "ts": 1796441887,
+    "label": "? · PASS · NAV $2010.00",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796441887.727452758"
+    ]
+   },
+   {
+    "seq": 3,
+    "runId": "live-1796438286",
+    "ts": 1796438286,
+    "label": "? (executed on testnet) · PASS · NAV $1999.92",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796438316.490508601",
+     "0.0.11735398@1796438287.925899827",
+     "0.0.11735398@1796438294.467518902",
+     "0.0.11735398@1796438302.585399240",
+     "0.0.11735398@1796438311.314565489"
+    ]
+   },
+   {
+    "seq": 2,
+    "runId": "",
+    "ts": 1796424170,
+    "label": "? · PASS",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796424164.854894370"
+    ]
+   },
+   {
+    "seq": 1,
+    "runId": "",
+    "ts": 1796424162,
+    "label": "? · PASS",
+    "verified": null,
+    "txIds": [
+     "0.0.11735398@1796424156.624562130"
+    ]
+   }
+  ],
+  "explorerBase": "https://hashscan.io/testnet"
+ }
+}
