@@ -20,7 +20,7 @@ function flag(name: string): string | undefined {
 
 const out = resolve(ROOT, flag('out') ?? 'app/data');
 const verified: Record<number, string> = {};
-for (const part of (flag('verified') ?? '26:27/27,25:28/28').split(',').filter(Boolean)) {
+for (const part of (flag('verified') ?? '37:26/26,26:27/27,25:28/28').split(',').filter(Boolean)) {
   const [seq, v] = part.split(':');
   if (seq && v) verified[Number(seq)] = v;
 }
