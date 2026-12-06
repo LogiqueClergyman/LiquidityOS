@@ -22,22 +22,23 @@ shows live stats and the owner config (`GET/PUT /api/agent-config`, control toke
 
 ### Results at a glance (REPLAY, USD excess vs holding the initial tokens; $2,000 pot)
 
-| Window | Engine only | Nemotron 3.5 Super | Gemini 4 Hydrogen | Naive farmer | Unmanaged LP |
-|---|---|---|---|---|---|
-| **HOLDOUT-2, 13 weeks continuous** (held out) | +114.16 | (not run) | **+203.08** | +374.58 | +129.98 |
-| Held-out week A | +35.84 | +31.98 | +37.01 / +35.84 (2 passes) | +33.50 | +24.18 |
-| Held-out week B | +32.60 | +32.60 | +22.26 / +32.60 (2 passes) | +30.47 | +28.98 |
-| Development week (in-sample for the prompt) | −101.55 | −92.58 | −96.34 | +28.14 | −107.90 |
+| Window | Engine only | Nemotron 3.5 Super | Gemini 4 Hydrogen | Claude Sonnet 5.5 | Claude Opus 5.5 | Naive farmer | Passive LP |
+|---|---|---|---|---|---|---|---|
+| **HOLDOUT-2, 13 weeks continuous** (held out) | +114.16 | (not run) | **+203.08** | **+201.78** | (not run) | +374.58 | +129.98 |
+| Held-out week A | +35.84 | +31.98 | +37.01 / +35.84 | +35.84 | +34.05 / +33.80 | +33.50 | +24.18 |
+| Held-out week B | +32.60 | +32.60 | +22.26 / +32.60 | +32.60 | +32.60 / +22.52 | +30.47 | +28.98 |
+| Development week (a losing week) | −101.55 | −92.58 | −96.34 | −98.20 | **−22.62 / −8.81** | +28.14 | −107.90 |
 
-- Over 13 held-out weeks the Gemini agent beat the engine alone by $88.92 and the passive LP by $73.10. It kept
-  the worst rolling week to a 0.80% loss against the 3% budget, across 418 sessions (35 executed) and 33 deviations
-  from the engine's pick. Its LLM cost was $5.52 on the Gemini Flex tier, with 198 slow or refused Flex requests
-  re-sent on the standard tier and 0 unrecovered.
+- Over 13 held-out weeks, both Gemini 4 Hydrogen and Claude Sonnet 5.5 beat the engine alone by about $88 and the
+  passive LP by about $72. Both kept the worst rolling week under 1% against the 3% budget. LLM cost for the run:
+  $5.52 (Gemini, Flex tier) and $6.10 (Sonnet).
+- In the losing development week, Claude Opus 5.5 lost $9 to $23 in two separate passes. Every other decider lost
+  $92 to $102. Opus went for a wide USDC/HBAR position and rebalanced its idle funds instead of concentrating in the
+  incentive pool.
 - The naive farmer, which re-centres in the LARI incentive pool, earned more in these windows. LARI emissions were
-  high and SAUCE/HBAR did not crash. The agent's risk budget and mandate refuse that concentration by design. The
-  LLM closed part of the gap: −$171.50 for Gemini against −$260.42 for the engine alone.
-- One week is one observation: repeated passes of the same frozen configuration differ (week B: +22.26 vs +32.60).
-  Full tables, attribution and process metrics are in `AGENT_RESULTS.md` and in the web app.
+  high and SAUCE/HBAR did not crash. The agent's risk budget and mandate refuse that concentration by design.
+- One week is one observation: repeated passes of the same frozen configuration differ (week B: +22 vs +33). Full
+  tables, attribution and process metrics are in `AGENT_RESULTS.md` and in the web app.
 
 > **Labels used everywhere (README, dashboard, logs):**
 > **LIVE TESTNET** = real Hedera testnet transactions; their values are economically meaningless.
