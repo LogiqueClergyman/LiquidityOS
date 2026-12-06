@@ -138,6 +138,11 @@ export function createLoopProvider(env: ProviderEnv, opts: CreateLoopProviderOpt
         ...(opts.thinking ? { thinking: opts.thinking } : {}),
         ...(opts.effort ? { effort: opts.effort } : {}),
         ...(price ? { priceOverride: price } : {}),
+        // retry knobs shared with the OpenAI-compatible adapter (LLM_PROFILE_<NAME>_RATE_LIMIT_RETRIES / _TRANSIENT_RETRIES)
+        ...(() => {
+          const k = opts.envKnobs ?? parseOpenAiCompatKnobs(process.env);
+          return { ...(k.rateLimitRetries ? { rateLimitRetries: k.rateLimitRetries } : {}), ...(k.transientRetries !== undefined ? { transientRetries: k.transientRetries } : {}) };
+        })(),
       });
     }
     case 'openai-compatible': {

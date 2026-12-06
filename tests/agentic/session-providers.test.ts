@@ -449,4 +449,20 @@ describe('createLoopProvider (env → provider, no secrets echoed)', () => {
     expect(parseOpenAiCompatKnobs({ OPENAI_COMPAT_TIER_FALLBACK_MS: '45000' })).toEqual({ tierFallback: { afterMs: 45_000, priceMultiplier: 2 } });
     expect(() => parseOpenAiCompatKnobs({ OPENAI_COMPAT_TIER_FALLBACK_MS: '10' })).toThrow(/1000\.\.600000/);
   });
+
+  it('Anthropic adapter: 429 and 529 retried with back-off, counted; spend cap never retried', async () => {
+    const req: LoopRequest = { system: 's', tools: [], messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }], maxTokens: 10, staticCacheTtl: '5m' };
+    const ok = json(200, anthropicMsg([{ type: 'text', text: 'OK' }], 'end_turn'));
+    const rl = json(429, { type: 'error', error: { type: 'rate_limit_error', message: 'slow down' } }, { 'retry-after': '2' });
+    const overloaded = json(529, { type: 'error', error: { type: 'overloaded_error', message: 'overloaded' } });
+    const waits: number[] = [];
+    const p = new AnthropicLoopProvider({ apiKey: 'k', model: 'claude-sonnet-5-5', rateLimitRetries: 3, transientRetries: 3, sleep: async (ms) => void waits.push(ms), fetch: mockFetch([rl, overloaded, ok], []) });
+    expect((await p.send(req)).stopReason).toBe('end_turn');
+    expect(waits).toEqual([2000, 5000]);
+    expect(p.requestStats()).toMatchObject({ requests: 1, ok: 1, failedAttempts: 2, retries: 2, unrecovered: 0, byCause: { http_429: 1, http_529: 1 } });
+    const spend = json(429, { type: 'error', error: { type: 'invalid_request_error', message: 'spend cap' }, request_id: 'r' });
+    const p2 = new AnthropicLoopProvider({ apiKey: 'k', model: 'claude-sonnet-5-5', transientRetries: 3, sleep: async () => {}, fetch: mockFetch([spend, ok], []) });
+    await expect(p2.send(req)).rejects.toMatchObject({ status: 429 });
+    expect(p2.requestStats()).toMatchObject({ unrecovered: 1, retries: 0 });
+  });
 });

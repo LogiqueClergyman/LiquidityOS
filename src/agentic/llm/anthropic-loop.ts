@@ -14,11 +14,15 @@
  *     cacheable block"), so earlier message blocks never change (prefix check + byte stability). 1h before 5m holds.
  * Exact request/response bytes are captured with a per-request SDK middleware (`request.body` is the encoded JSON;
  *   `response.clone().text()` the raw body) → `requestBodyHash` / `rawHash`.
- * Retries: SDK retries off; at most `maxRetries` (default 1) on 5xx / timeout / connection errors. Never on 429 (incl.
- *   the spend cap `enforced_spend_limit_reached`, mapped to kind 'spend_limit') or other 4xx.
+ * Retries: SDK retries off; at most `maxRetries` (default 1) on 5xx / timeout / connection errors. 429 only when
+ *   `rateLimitRetries` > 0 (Retry-After or exponential back-off; never the spend cap `enforced_spend_limit_reached`,
+ *   mapped to kind 'spend_limit'); never other 4xx. `transientRetries` replaces maxRetries with back-off retries
+ *   (5xx incl. 529 overloaded, timeouts, connection errors). Request counters: requestStats() (the replay's
+ *   LLM-outage circuit breaker reads `unrecovered`).
  */
 import Anthropic, { type ClientOptions, type Middleware } from '@anthropic-ai/sdk';
 import { classifyAnthropicError, usageFromAnthropic } from '../../agent/llm/anthropic.ts';
+import { emptyRequestStats, rateLimitWaitMs, transientWaitMs, type LlmRequestStats } from './openai-loop.ts';
 import { computeCost, normalizeModelId, PRICES_VERIFIED_AT, worstCaseCostUsd, type PriceOverride } from '../../agent/llm/pricing.ts';
 import { LlmProviderError } from '../../agent/llm/types.ts';
 import { sha256Hex } from '../../lib/hash.ts';
@@ -141,6 +145,12 @@ export interface AnthropicLoopOptions {
   /** TTL of the automatic latest-message breakpoint (default 5m; requests inside a session are seconds apart). */
   autoCacheTtl?: '5m' | '1h';
   priceOverride?: PriceOverride;
+  /** Back-off retries on HTTP 429 (not the spend cap). Default 0. */
+  rateLimitRetries?: number;
+  /** Back-off retries on 5xx / 529 / timeout / connection errors (replaces maxRetries). */
+  transientRetries?: number;
+  /** Test hook for back-off waits. */
+  sleep?: (ms: number) => Promise<void>;
 }
 
 export const DEFAULT_LOOP_MODEL = 'claude-sonnet-5-5';
@@ -156,6 +166,10 @@ export class AnthropicLoopProvider implements ToolLoopProvider {
   private readonly maxRetries: 0 | 1;
   private readonly priceOverride: PriceOverride | undefined;
   private last: { body: string; rawBody: string } | null = null;
+  private readonly stats: LlmRequestStats = emptyRequestStats();
+  private readonly rateLimitRetries: number;
+  private readonly transientRetries: number | undefined;
+  private readonly sleep: (ms: number) => Promise<void>;
 
   constructor(opts: AnthropicLoopOptions) {
     if (!opts.apiKey) throw new LlmProviderError('Anthropic loop provider needs an API key', { kind: 'config' });
@@ -165,6 +179,9 @@ export class AnthropicLoopProvider implements ToolLoopProvider {
     this.timeoutMs = opts.timeoutMs ?? 60_000;
     this.maxRetries = opts.maxRetries ?? 1;
     this.priceOverride = opts.priceOverride;
+    this.rateLimitRetries = Math.max(0, Math.floor(opts.rateLimitRetries ?? 0));
+    this.transientRetries = opts.transientRetries === undefined ? undefined : Math.max(0, Math.floor(opts.transientRetries));
+    this.sleep = opts.sleep ?? ((ms: number) => new Promise<void>((res) => setTimeout(res, ms)));
     const co: ClientOptions = { apiKey: opts.apiKey, maxRetries: 0, timeout: this.timeoutMs };
     if (opts.baseURL) co.baseURL = opts.baseURL;
     if (opts.fetch) co.fetch = opts.fetch;
@@ -180,7 +197,14 @@ export class AnthropicLoopProvider implements ToolLoopProvider {
       strict: true,
       autoCacheTtl: this.autoCacheTtl,
       priceVersion: PRICE_TABLE_VERSION,
+      ...(this.rateLimitRetries ? { rateLimitRetries: this.rateLimitRetries } : {}),
+      ...(this.transientRetries !== undefined ? { transientRetries: this.transientRetries } : {}),
     };
+  }
+
+  /** Cumulative request reliability counters (a copy). */
+  requestStats(): LlmRequestStats {
+    return { ...this.stats, byCause: { ...this.stats.byCause } };
   }
 
   buildBody(req: LoopRequest): Anthropic.MessageCreateParamsNonStreaming {
@@ -197,6 +221,10 @@ export class AnthropicLoopProvider implements ToolLoopProvider {
     const timeout = req.timeoutMs ?? this.timeoutMs;
     const started = Date.now();
     let attempts = 0;
+    let rateLimited = 0;
+    const backoff = this.transientRetries !== undefined;
+    const maxRetries = backoff ? (this.transientRetries as number) : this.maxRetries;
+    this.stats.requests += 1;
     for (;;) {
       attempts += 1;
       const captured: { body: string | null; response: string | null } = { body: null, response: null };
@@ -230,10 +258,33 @@ export class AnthropicLoopProvider implements ToolLoopProvider {
         const rid = (msg as { _request_id?: string | null })._request_id;
         if (typeof rid === 'string') out.requestId = rid;
         this.last = { body: sentBody, rawBody };
+        this.stats.ok += 1;
         return out;
       } catch (e) {
         const err = classifyAnthropicError(e, attempts);
-        if (err.retryable && attempts <= this.maxRetries) continue;
+        const cause = err.status !== undefined ? `http_${err.status}` : err.kind;
+        this.stats.failedAttempts += 1;
+        this.stats.byCause[cause] = (this.stats.byCause[cause] ?? 0) + 1;
+        const retryAfter = headerOf(e, 'retry-after');
+        if (err.kind === 'http' && err.status === 429 && rateLimited < this.rateLimitRetries) {
+          rateLimited += 1;
+          attempts -= 1; // a 429 is never processed
+          this.stats.retries += 1;
+          const w = rateLimitWaitMs(retryAfter, rateLimited);
+          this.stats.waitMs += w;
+          await this.sleep(w);
+          continue;
+        }
+        if (err.retryable && attempts <= maxRetries) {
+          this.stats.retries += 1;
+          if (backoff) {
+            const w = transientWaitMs(retryAfter, attempts);
+            this.stats.waitMs += w;
+            await this.sleep(w);
+          }
+          continue;
+        }
+        this.stats.unrecovered += 1;
         throw err;
       }
     }
@@ -243,4 +294,13 @@ export class AnthropicLoopProvider implements ToolLoopProvider {
   lastExchange(): { body: string; rawBody: string } | null {
     return this.last;
   }
+}
+
+/** A response header of an SDK error (APIError.headers), when present. */
+function headerOf(e: unknown, name: string): string | null {
+  const h = (e as { headers?: unknown } | null)?.headers;
+  if (!h) return null;
+  if (typeof (h as Headers).get === 'function') return (h as Headers).get(name);
+  const v = (h as Record<string, unknown>)[name];
+  return typeof v === 'string' ? v : null;
 }
