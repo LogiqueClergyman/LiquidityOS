@@ -18,7 +18,12 @@ export function lpHead(eyebrow, title, lead = null, { left = false, id = null } 
   );
 }
 
-const bloomLayers = () => [h('div', { class: 'bloom-field', 'aria-hidden': 'true' }), h('div', { class: 'bloom-grain', 'aria-hidden': 'true' })];
+// Midnight bloom: a static base gradient plus soft colour blobs that drift, turn and squash independently (CSS only),
+// so the field flows like liquid. Transform-only animation, composited; stops under prefers-reduced-motion.
+const bloomLayers = () => [
+  h('div', { class: 'bloom-flow', 'aria-hidden': 'true' }, h('div', { class: 'bloom-field' }), ['b1', 'b2', 'b3', 'b4', 'b5'].map((b) => h('div', { class: `bloom-blob ${b}` }))),
+  h('div', { class: 'bloom-grain', 'aria-hidden': 'true' }),
+];
 
 // ───────────────────────────── 1. hero ─────────────────────────────
 
