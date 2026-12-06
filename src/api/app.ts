@@ -1529,7 +1529,7 @@ export function createApp(db: DB, opts: AppOptions = {}): Hono {
     if (violations.length) return c.json({ error: 'invalid configuration', violations }, 400);
     if (typeof body.expectedVersion !== 'number' || !Number.isInteger(body.expectedVersion)) return c.json({ error: 'expectedVersion (integer) is required', violations: [{ field: 'expectedVersion', message: 'required' }] }, 400);
     try {
-      const r = writeAgentConfig(db, body.config as Partial<AgentConfig>, body.expectedVersion, 'owner (control token)', ctx);
+      const r = writeAgentConfig(db, body.config as Parameters<typeof writeAgentConfig>[1], body.expectedVersion, 'owner (control token)', ctx);
       return c.json({ ok: true, config: r.config, version: r.version, view: configView(ctx) });
     } catch (e) {
       if (e instanceof ConfigVersionConflict) return c.json({ error: e.message }, 409);

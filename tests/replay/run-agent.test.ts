@@ -16,6 +16,7 @@ import {
   deleteAgentRun,
   deviationClass,
   readAgentReport,
+  LlmOutageError,
   runAgentReplay,
   worstRealizedWeek,
   type AgentReplayReport,
@@ -23,6 +24,8 @@ import {
 import { agentResultsMarkdown, weekRuns } from '../../src/replay/agent-results-md.ts';
 import { HOLDOUT, HOLDOUT2, HOLDOUT2_MIN_DATA_TS, Holdout2Error, HoldoutError, TUNE, DEV_MIN_DATA_TS } from '../../src/replay/windows.ts';
 import { migrate } from '../../src/store/db.ts';
+import { LlmProviderError } from '../../src/agent/llm/types.ts';
+import type { ToolLoopProvider } from '../../src/agentic/contract.ts';
 import Database from 'better-sqlite3';
 import { agentHistory, agentPlan, DATA_FLOOR, DAY, fixedEngineSim, HOUR, RUN_START, SessionScriptProvider, testEngine } from '../core/agent-fixtures.ts';
 import { EARN_SERIES, type EarnSynth } from '../core/synthetic-earn.ts';
@@ -237,6 +240,45 @@ describe('runAgentReplay (agent decider, scripted provider)', () => {
     expect(r.windowEnd).toBeLessThan(RUN_START + DAY);
     expect((r.windowEnd - RUN_START) % HOUR).toBe(0);
     expect(r.windowEndPlanned).toBe(RUN_START + DAY);
+  });
+});
+
+/** A provider in a sustained outage: every request fails after its retries (unrecovered). */
+class DownProvider implements ToolLoopProvider {
+  readonly name = 'openai-compatible' as const;
+  readonly model = 'down-model';
+  private s = { requests: 0, ok: 0, failedAttempts: 0, retries: 0, unrecovered: 0, byCause: {} as Record<string, number>, waitMs: 0 };
+  worstCaseUsd(): number {
+    return 0.001;
+  }
+  async send(): Promise<never> {
+    this.s.requests += 1;
+    this.s.failedAttempts += 1;
+    this.s.unrecovered += 1;
+    throw new LlmProviderError('openai-compatible HTTP 503: at capacity', { kind: 'http', status: 503, retryable: true });
+  }
+  requestStats() {
+    return { ...this.s, byCause: { ...this.s.byCause } };
+  }
+}
+
+describe('LLM outage circuit breaker', () => {
+  it('aborts the run (failed) after 3 consecutive sessions with unrecovered requests', async () => {
+    await expect(
+      runAgentReplay({
+        db: h.db,
+        window: { name: 'synthetic', start: RUN_START, end: RUN_START + DAY },
+        decider: 'agent',
+        provider: new DownProvider(),
+        minDataTs: DATA_FLOOR,
+        runId: 'agent-llm-down',
+        policyEngine: testEngine(fixedEngineSim()),
+        sourceOptions: SRC,
+        includeBaselines: false,
+        gradeAfterWindow: false,
+      }),
+    ).rejects.toThrow(LlmOutageError);
+    expect(h.db.prepare('SELECT status FROM runs WHERE id = ?').get('agent-llm-down')).toEqual({ status: 'failed' });
   });
 });
 

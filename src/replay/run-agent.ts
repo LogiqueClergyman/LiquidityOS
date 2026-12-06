@@ -178,7 +178,13 @@ export interface RunAgentReplayOptions {
   progressEvery?: number;
   /** Extra top-level keys merged into the report (frozen-config ids, configKey, holdout flags). */
   extra?: Record<string, unknown>;
+  /** Circuit breaker (decider 'agent'): abort the run after this many consecutive sessions in which an LLM request
+   *  failed after every retry (provider outage), instead of silently filling the run with forced HOLDs. Default 3;
+   *  0 = off. The run is marked failed; scripts/run-llm-with-fallback.sh re-runs it or falls back to another model. */
+  maxConsecutiveLlmFailures?: number;
 }
+
+export class LlmOutageError extends Error {}
 
 export interface AgentProcessMetrics {
   sessions: number;
@@ -424,11 +430,22 @@ export async function runAgentReplay(o: RunAgentReplayOptions): Promise<AgentRep
     let n = 0;
     let sessions = 0;
     let end = window.end;
+    const breaker = o.decider === 'agent' ? (o.maxConsecutiveLlmFailures ?? 3) : 0;
+    let lastUnrecovered = reqStats0?.unrecovered ?? 0;
+    let failStreak = 0;
     for (let t = window.start; t <= window.end - AGENT_REPLAY_CHECK_SEC; t += AGENT_REPLAY_CHECK_SEC) {
       const c: CycleSummary | null = await loop.stepTo(t);
       if (!c) continue;
       n += 1;
-      if (c.agent?.kind === 'session') sessions += 1;
+      if (c.agent?.kind === 'session') {
+        sessions += 1;
+        const u = o.provider?.requestStats?.().unrecovered;
+        if (breaker > 0 && u !== undefined) {
+          failStreak = u > lastUnrecovered ? failStreak + 1 : 0;
+          lastUnrecovered = u;
+          if (failStreak >= breaker) throw new LlmOutageError(`LLM provider unavailable: ${failStreak} consecutive sessions ended by requests that failed after every retry (at ${iso(c.ts)}); run aborted`);
+        }
+      }
       if (n % every === 0) log(`[${runId}] ${iso(c.ts)} cycle ${c.seq}: NAV ${c.navUsd.toFixed(2)} vs hold ${c.excessVsHoldUsd.toFixed(2)} sessions ${sessions} (${((performance.now() - started) / 1000).toFixed(0)} s)`);
       if (o.maxSessions !== undefined && sessions >= o.maxSessions) {
         end = Math.min(window.end, Math.floor(t / AGENT_REPLAY_CYCLE_SEC) * AGENT_REPLAY_CYCLE_SEC + AGENT_REPLAY_CYCLE_SEC);

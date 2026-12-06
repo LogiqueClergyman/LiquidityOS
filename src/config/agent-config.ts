@@ -142,7 +142,7 @@ export class ConfigVersionConflict extends Error {}
  * Apply a VALID patch (validate first): `paused` → the pause key; the rest → stored overrides, version + 1, history.
  * Throws ConfigVersionConflict when `expectedVersion` is not the stored version.
  */
-export function writeAgentConfig(db: DB, patch: Partial<AgentConfig>, expectedVersion: number, by: string, ctx: ConfigContext, now = new Date()): { config: AgentConfig; version: number } {
+export function writeAgentConfig(db: DB, patch: Partial<Omit<AgentConfig, 'mandate'>> & { mandate?: Partial<Mandate> }, expectedVersion: number, by: string, ctx: ConfigContext, now = new Date()): { config: AgentConfig; version: number } {
   return db.transaction(() => {
     const stored = readStoredAgentConfig(db);
     if (expectedVersion !== stored.version) throw new ConfigVersionConflict(`config version is ${stored.version}, not ${expectedVersion}`);
